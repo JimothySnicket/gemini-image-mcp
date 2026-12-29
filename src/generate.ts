@@ -26,7 +26,7 @@ const MIME_TYPES: Record<string, string> = {
   ".bmp": "image/bmp",
 };
 
-// Video formats the Files API accepts for video-to-image input (3.1-flash family).
+// Video formats the Files API accepts for video-to-image input.
 const VIDEO_MIME_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
   ".mpeg": "video/mpeg",
@@ -52,9 +52,9 @@ export interface GenerateImageParams {
   subfolder?: string;
   sessionId?: string;
   seed?: number;
-  /** Search grounding mode. "web" = Google Search; "web+image" adds image results (3.1-flash only). */
+  /** Search grounding mode. "web" = Google Search; "web+image" adds image results (Nano Banana 3, 2.1 and 3.1-flash-image). */
   grounding?: GroundingMode;
-  /** Thinking depth (3.1-flash family). Default MINIMAL keeps cost/latency down; HIGH for text/diagram-heavy renders. */
+  /** Thinking depth. Unset = the model's own default (MEDIUM on Nano Banana 3 / 2.1, MINIMAL on 3.1-flash). */
   thinkingLevel?: ThinkingLevel;
   removeBackground?: RemoveBgOptions;
 }
@@ -80,8 +80,10 @@ export interface GenerateImageResult {
 }
 
 // Bare-name fragments that mark a model as image-capable. The API exposes no
-// "image output" capability flag, so we match on the model name.
-const IMAGE_MODEL_PATTERNS = ["image", "img"];
+// "image output" capability flag, so we match on the model name. "banana" covers
+// the IDs Google has used since October 2026 (gemini-nano-banana-2.1, -3), which
+// no longer contain "image".
+const IMAGE_MODEL_PATTERNS = ["image", "img", "banana"];
 
 export interface DiscoverableModel {
   name?: string;
@@ -115,9 +117,9 @@ export function isUsableImageModel(model: DiscoverableModel): boolean {
  *   (the model must read the instruction and preserve thoughtSignature history).
  * - aspectRatio/resolution map into imageConfig (omitted entirely when empty).
  * - grounding: "web" attaches the googleSearch tool; "web+image" adds image-search
- *   results via searchTypes (3.1-flash only; the API rejects it elsewhere). The
+ *   results via searchTypes (the API rejects it on models without support). The
  *   deprecated useSearchGrounding boolean maps to "web" when grounding is unset.
- * - thinkingLevel maps into thinkingConfig (3.1-flash family; API validates).
+ * - thinkingLevel maps into thinkingConfig (levels vary by model; API validates).
  */
 export function buildGenerateConfig(
   params: Pick<
@@ -146,6 +148,25 @@ export function buildGenerateConfig(
     generateConfig.thinkingConfig = { thinkingLevel: params.thinkingLevel };
   }
   return generateConfig;
+}
+
+// Google's minimum client timeout for renders that can take several minutes.
+const SLOW_RENDER_TIMEOUT_MS = 300_000;
+
+/**
+ * Timeout for one generation call. 8K output, and 4K at HIGH thinking, can take
+ * minutes; aborting early risks paying for an image that never arrives, so those
+ * get at least Google's recommended 300s. A longer configured timeout still wins.
+ * Exported for unit testing.
+ */
+export function effectiveTimeoutMs(
+  params: Pick<GenerateImageParams, "resolution" | "thinkingLevel">,
+  configuredMs: number,
+): number {
+  const slow =
+    params.resolution === "8K" ||
+    (params.resolution === "4K" && params.thinkingLevel === "HIGH");
+  return slow ? Math.max(configuredMs, SLOW_RENDER_TIMEOUT_MS) : configuredMs;
 }
 
 let cachedAvailableModels: string[] | null = null;
@@ -389,7 +410,7 @@ export async function generateImage(
 ): Promise<GenerateImageResult> {
   const config = loadConfig();
   const model = params.model ?? config.defaultModel;
-  const timeoutMs = config.requestTimeout;
+  const timeoutMs = effectiveTimeoutMs(params, config.requestTimeout);
 
   // Check rate limits before doing anything
   checkRateLimit();
@@ -424,7 +445,7 @@ export async function generateImage(
     }
   }
 
-  // Video-to-image input (3.1-flash family): one-shot by design — sessions are
+  // Video-to-image input: one-shot by design — sessions are
   // text+image only, so videos can't continue a session and (below) don't start one.
   const hasVideos = !!params.videos?.length;
   if (hasVideos && params.sessionId) {

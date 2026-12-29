@@ -14,8 +14,10 @@ import type { RemoveBgOptions } from "./background.js";
 // unlike aspectRatio which is a free, API-validated string).
 export const GROUNDING_MODES = ["web", "web+image"] as const;
 export type GroundingMode = (typeof GROUNDING_MODES)[number];
-export const THINKING_LEVELS = ["MINIMAL", "HIGH"] as const;
+// MEDIUM is Nano Banana 3 / 2.1 only; the 3.1-flash models take MINIMAL or HIGH.
+export const THINKING_LEVELS = ["MINIMAL", "MEDIUM", "HIGH"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+export const RESOLUTIONS = ["512", "1K", "2K", "4K", "8K"] as const;
 
 export interface GenerateDefaults {
   aspectRatio?: string;
@@ -358,9 +360,11 @@ export const CONFIG_TEMPLATE = `{
 
   // Default Gemini model for image generation
   // gemini-3.1-flash-lite-image — cheapest (~$0.034/image), 1K
-  // gemini-3.1-flash-image      — fast + Google Search grounding, 512-4K (~$0.07/1K image)
+  // gemini-nano-banana-3        — newest, Google Search grounding, 1K-8K (~$0.04/1K image)
+  // gemini-nano-banana-2.1      — Google Search grounding, 1K-4K (~$0.04/1K image)
+  // gemini-3.1-flash-image      — previous generation, 512-4K (~$0.07/1K image)
   // gemini-3-pro-image          — best quality, up to 4K, ~11 ref images (~$0.13/1K image)
-  // gemini-2.5-flash-image      — legacy, 1K, shuts down 2026-10-02
+  // gemini-2.5-flash-image      — legacy, 1K, shuts down 2027-03-15
   "defaultModel": "gemini-3.1-flash-lite-image",
 
   // Log level: "debug", "info", or "error"
@@ -381,9 +385,10 @@ export const CONFIG_TEMPLATE = `{
     "generate": {
       // "aspectRatio": "1:1",
       // "resolution": "1K",
-      // Resolution: 512 (gemini-3.1-flash only), 1K, 2K, 4K (gemini-3.1-flash / 3-pro);
-      // gemini-3.1-flash-lite and gemini-2.5-flash are 1K only
-      // Thinking depth for text/diagram-heavy renders (gemini-3.1-flash family):
+      // Resolution: 512 (gemini-3.1-flash-image only), 1K, 2K, 4K, 8K (gemini-nano-banana-3 only);
+      // gemini-3.1-flash-lite-image and gemini-2.5-flash-image are 1K only
+      // Thinking depth for text/diagram-heavy renders: MINIMAL, HIGH, or MEDIUM
+      // (MEDIUM on gemini-nano-banana-3 / 2.1 only, where it is the default):
       // "thinkingLevel": "HIGH",
       // Always return a transparent cutout (opt-in). 'auto' = local AI matte, any subject:
       // "removeBackground": { "mode": "auto" }

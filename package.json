@@ -1,6 +1,6 @@
 {
   "name": "@jimothy-snicket/gemini-image-mcp",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "mcpName": "io.github.JimothySnicket/gemini-image",
   "description": "MCP server for Google Gemini image generation and editing",
   "type": "module",
@@ -51,10 +51,10 @@
     "url": "https://github.com/JimothySnicket/gemini-image-mcp/issues"
   },
   "dependencies": {
-    "@google/genai": "^2.8.0",
-    "@modelcontextprotocol/sdk": "^1.22.0",
-    "sharp": "^0.35.4",
-    "zod": "4.4.3"
+    "@google/genai": "^2.32.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "sharp": "^0.35.6",
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "@huggingface/transformers": "^4.2.0"
@@ -65,11 +65,11 @@
     }
   },
   "devDependencies": {
-    "@huggingface/transformers": "^4.2.0",
-    "@types/node": "^26.5.1",
+    "@huggingface/transformers": "^4.4.0",
+    "@types/node": "^26.6.12",
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   }
 }

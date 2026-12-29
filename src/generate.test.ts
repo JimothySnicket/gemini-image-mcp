@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { GoogleGenAI } from "@google/genai";
-import { isUsableImageModel, buildGenerateConfig, withUploadedVideos, extractGroundingInfo } from "./generate.js";
+import { isUsableImageModel, buildGenerateConfig, effectiveTimeoutMs, withUploadedVideos, extractGroundingInfo } from "./generate.js";
 
 // Tests for the model-discovery filter. isUsableImageModel is a pure function over
 // the shape the live API returns ({ name, supportedActions }), so no API calls are
@@ -39,6 +39,12 @@ describe("isUsableImageModel", () => {
         supportedActions: ["generateContent"],
       }),
     ).toBe(true);
+  });
+
+  test("accepts Nano Banana IDs, which have no 'image' in the name", () => {
+    for (const name of ["models/gemini-nano-banana-3", "models/gemini-nano-banana-2.1"]) {
+      expect(isUsableImageModel({ name, supportedActions: ["generateContent"] })).toBe(true);
+    }
   });
 
   test("excludes Imagen models (image-named but only support 'predict')", () => {
@@ -83,6 +89,23 @@ describe("isUsableImageModel", () => {
   test("excludes a model with no usable name", () => {
     expect(isUsableImageModel({})).toBe(false);
     expect(isUsableImageModel({ name: "" })).toBe(false);
+  });
+});
+
+describe("effectiveTimeoutMs", () => {
+  test("slow renders get at least 300s", () => {
+    expect(effectiveTimeoutMs({ resolution: "8K" }, 60_000)).toBe(300_000);
+    expect(effectiveTimeoutMs({ resolution: "4K", thinkingLevel: "HIGH" }, 60_000)).toBe(300_000);
+  });
+
+  test("ordinary renders keep the configured timeout", () => {
+    expect(effectiveTimeoutMs({}, 60_000)).toBe(60_000);
+    expect(effectiveTimeoutMs({ resolution: "4K" }, 60_000)).toBe(60_000);
+    expect(effectiveTimeoutMs({ resolution: "1K", thinkingLevel: "HIGH" }, 60_000)).toBe(60_000);
+  });
+
+  test("a longer configured timeout wins", () => {
+    expect(effectiveTimeoutMs({ resolution: "8K" }, 600_000)).toBe(600_000);
   });
 });
 

@@ -5,7 +5,7 @@ import { z } from "zod/v4";
 import { createRequire } from "module";
 import { discoverModels, generateImage } from "./generate.js";
 import { processImage } from "./process.js";
-import { loadConfig, initConfig, GROUNDING_MODES, THINKING_LEVELS } from "./config.js";
+import { loadConfig, initConfig, GROUNDING_MODES, RESOLUTIONS, THINKING_LEVELS } from "./config.js";
 import { initTracker } from "./tracker.js";
 import { log, setLogLevel, setLogDir } from "./utils.js";
 
@@ -57,26 +57,27 @@ server.registerTool(
         .describe(
           "File paths to input videos (mp4/mov/webm/etc, max 500MB each). The model watches the video and " +
             "creates a NEW image from what it understood — thumbnails, posters, summary art. Not a frame grabber. " +
-            "gemini-3.1-flash family only; not combinable with sessionId.",
+            "Not supported on gemini-3-pro-image or gemini-2.5-flash-image; not combinable with sessionId.",
         ),
       model: z
         .optional(z.string())
         .describe(
           "Gemini image model ID. Defaults to the configured default (gemini-3.1-flash-lite-image). " +
             "Validated at request time against the models your API key supports (discovered at startup). " +
-            "Common: gemini-3.1-flash-lite-image (cheapest, 1K), gemini-3.1-flash-image (fast, grounding, 512-4K), " +
-            "gemini-3-pro-image (best quality, up to 4K), gemini-2.5-flash-image (legacy, 1K; shuts down 2026-10-02).",
+            "Common: gemini-3.1-flash-lite-image (cheapest, 1K), gemini-nano-banana-3 (newest, grounding, 1K-8K), " +
+            "gemini-nano-banana-2.1 (grounding, 1K-4K), gemini-3-pro-image (premium, up to 4K), " +
+            "gemini-3.1-flash-image (previous generation, 512-4K), gemini-2.5-flash-image (legacy, 1K; shuts down 2027-03-15).",
         ),
       aspectRatio: z
         .optional(z.string())
         .describe(
           "Image aspect ratio (defers to the API — unsupported values are rejected by Gemini). " +
             "Defaults to config value or 1:1. Current models support: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, " +
-            "9:16, 16:9, 21:9, plus 1:4, 4:1, 1:8, 8:1 on gemini-3.1-flash-image.",
+            "9:16, 16:9, 21:9, plus 1:4, 4:1, 1:8, 8:1 on gemini-nano-banana-3, gemini-nano-banana-2.1 and gemini-3.1-flash-image.",
         ),
       resolution: z
-        .optional(z.enum(["512", "1K", "2K", "4K"]))
-        .describe("Image resolution. Defaults to config value or 1K. 512 only on gemini-3.1-flash-image; 2K/4K on gemini-3.1-flash-image and gemini-3-pro-image; gemini-3.1-flash-lite-image and gemini-2.5-flash-image are 1K."),
+        .optional(z.enum(RESOLUTIONS))
+        .describe("Image resolution. Defaults to config value or 1K. 8K only on gemini-nano-banana-3 (~$0.34/image, can take minutes); 512 only on gemini-3.1-flash-image; gemini-3.1-flash-lite-image and gemini-2.5-flash-image are 1K only; the rest support 1K/2K/4K."),
       outputDir: z
         .optional(z.string())
         .describe(
@@ -111,13 +112,14 @@ server.registerTool(
         .optional(z.enum(GROUNDING_MODES))
         .describe(
           "Search grounding. 'web' = Google Search for real-world accuracy. 'web+image' adds image results " +
-            "(gemini-3.1-flash-image only; response includes searchEntryPointHtml which ToS requires displaying). " +
+            "(gemini-nano-banana-3, gemini-nano-banana-2.1 and gemini-3.1-flash-image; response includes searchEntryPointHtml which ToS requires displaying). " +
             "Not supported on gemini-3.1-flash-lite-image.",
         ),
       thinkingLevel: z
         .optional(z.enum(THINKING_LEVELS))
         .describe(
-          "Thinking depth (gemini-3.1-flash family). Default MINIMAL = fast/cheap. Use HIGH for text-heavy " +
+          "Thinking depth. Omit for the model's default: MEDIUM on gemini-nano-banana-3 / 2.1, MINIMAL on the " +
+            "gemini-3.1-flash models (which do not accept MEDIUM). MINIMAL = fast/cheap; HIGH for text-heavy " +
             "or diagram/infographic renders.",
         ),
       removeBackground: z

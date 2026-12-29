@@ -2,6 +2,20 @@
 
 All notable changes to this project.
 
+## [0.7.0] - Unreleased
+
+### Added
+- **Nano Banana 3 (`gemini-nano-banana-3`) and Nano Banana 2.1 (`gemini-nano-banana-2.1`)**, with pricing. Earlier versions rejected both as "not available": model discovery looked for "image" in the model name, and Google's new names don't contain it.
+- `8K` resolution (`gemini-nano-banana-3` only, ~$0.34 per image).
+- `MEDIUM` thinking level (Nano Banana 3 and 2.1 only, where it is the default).
+
+### Changed
+- 8K renders, and 4K renders at `HIGH` thinking, now wait at least 300 seconds, as Google recommends. With the 60-second default they could be cut off after being paid for. A longer `REQUEST_TIMEOUT_MS` still applies.
+- `gemini-2.5-flash-image` is now documented as shutting down 2027-03-15 (Google moved the date from 2026-10-02).
+- Prices re-verified against Google's pricing page (`PRICING_VERIFIED_DATE` 2026-12-29); existing rates are unchanged.
+- Dependencies: `@modelcontextprotocol/sdk` 1.32.3, `sharp` 0.35.6, `zod` 4.6.7, `@google/genai` 2.32.0. The refreshed lockfile clears every open security advisory reported by `bun audit`.
+- Dependabot now uses the `bun` ecosystem; its `npm` setting had stopped working for this repo.
+
 ## [0.6.2] - 2026-09-16
 
 ### Fixed
