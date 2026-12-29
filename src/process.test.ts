@@ -58,3 +58,25 @@ describe("processImage removeBackground", () => {
     expect(res.format).toBe("jpeg"); // explicit format is not overridden
   });
 });
+
+describe("processImage resize", () => {
+  const cases: [string, { width?: number; height?: number }, string][] = [
+    ["a width alone enlarges", { width: 1280 }, "1280x720"],
+    ["a height alone enlarges", { height: 720 }, "1280x720"],
+    ["a width alone shrinks", { width: 320 }, "320x180"],
+    ["a height alone shrinks", { height: 180 }, "320x180"],
+    ["both sides give exactly that size", { width: 500, height: 500 }, "500x500"],
+  ];
+  test.each(cases)("%s", async (_name, resize, expected) => {
+    const dir = mkdtempSync(join(tmpdir(), "gim-proc-"));
+    const input = join(dir, "photo.png");
+    await sharp({ create: { width: 640, height: 360, channels: 3, background: { r: 70, g: 90, b: 110 } } })
+      .png()
+      .toFile(input);
+
+    const res = await processImage({ imagePath: input, resize, outputDir: dir });
+    const meta = await sharp(res.imagePath).metadata();
+    expect(`${meta.width}x${meta.height}`).toBe(expected);
+    expect(`${res.width}x${res.height}`).toBe(expected);
+  });
+});

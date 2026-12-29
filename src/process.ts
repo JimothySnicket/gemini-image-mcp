@@ -165,7 +165,6 @@ export async function processImage(
       width: params.resize.width,
       height: params.resize.height,
       fit: bothDims ? "cover" : "inside",
-      withoutEnlargement: !bothDims,
     });
     const w = params.resize.width ?? "auto";
     const h = params.resize.height ?? "auto";

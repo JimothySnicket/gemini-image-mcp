@@ -54,7 +54,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 
 ### process_image — Local (free, no API calls)
 - **Crop** — pixel-exact, aspect ratio (center), or focal point (attention/entropy)
-- **Resize** — to width, height, or both (maintains aspect ratio)
+- **Resize** — enlarge or shrink to a width, height, or both (maintains aspect ratio)
 - **Background removal** — threshold-based (white backgrounds) or chroma key (green screen, any solid colour)
 - **Chroma key pipeline** — HSV keying with smoothstep feather, spill suppression, and edge anti-aliasing
 - **Trim** — auto-remove whitespace borders
@@ -314,7 +314,7 @@ Local image processing via sharp. Free, fast, no API calls.
 |-----------|----------|-------------|
 | `imagePath` | Yes | Path to the image file to process |
 | `crop` | No | Crop by pixel dimensions, aspect ratio, or focal point strategy |
-| `resize` | No | Resize to width/height (maintains aspect ratio) |
+| `resize` | No | Enlarge or shrink to a width/height (maintains aspect ratio) |
 | `removeBackground` | No | Remove background: `{ "mode": "auto" }` (AI matte, any subject), `{ "mode": "chroma" }` (green screen), or `{ "mode": "threshold" }` (white). Defaults to chroma if `color` set, else threshold |
 | `trim` | No | Auto-remove whitespace/transparent borders |
 | `format` | No | Convert to `png`, `jpeg`, or `webp` |

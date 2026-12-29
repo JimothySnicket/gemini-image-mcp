@@ -241,7 +241,7 @@ server.registerTool(
             height: z.optional(z.number().int()).describe("Target height (maintains aspect if width omitted)"),
           }),
         )
-        .describe("Resize image. Maintains aspect ratio if only width or height given."),
+        .describe("Enlarge or shrink the image. Maintains aspect ratio if only width or height given."),
       removeBackground: z
         .optional(
           z.object({
