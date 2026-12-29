@@ -42,7 +42,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 - **Text-to-image** — describe what you want, get an image
 - **Image editing** — provide reference images and an editing instruction
 - **Video-to-image** — the model *watches* a video and synthesizes a new image from what it understood: YouTube thumbnails, posters from footage, summary infographics, style-transferred stills. See [Advanced Features](#advanced-features)
-- **Thinking depth control** — `thinkingLevel: "HIGH"` for renders that depend on reasoning (infographics, diagrams, dense typography); cheap `MINIMAL` default otherwise
+- **Thinking depth control** — `thinkingLevel: "HIGH"` for renders that depend on reasoning (infographics, diagrams, dense typography), `"MINIMAL"` for speed and cost
 - **Transparent assets in one call** — `removeBackground` returns a clean transparent PNG: a local AI matte (works on any subject; optional add-on, see below) by default, or built-in green-screen / white-threshold keying. No extra API cost
 - **Multi-turn edits** — pass a `sessionId` to refine an image across calls, with prior turns kept as context
 - **Multi-image input** — reference images for editing and character/style consistency (per-model limits; the API enforces)
@@ -64,7 +64,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 - **Output organization** — meaningful filenames with auto-versioning, subfolders
 - **Generation manifest** — `generations.jsonl` logs every generation with prompt, params, cost
 - **Full aspect ratio support** — 1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4, 21:9
-- **Resolution control** — 1K, 2K, 4K
+- **Resolution control** — 512 to 8K, depending on the model
 
 ## Setup
 
@@ -72,7 +72,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 
 Go to [Google AI Studio](https://aistudio.google.com/apikey) and create an API key.
 
-> **Billing required:** image generation has **no free tier** — free-tier keys get `429 RESOURCE_EXHAUSTED` (quota limit 0) on every image model. Enable pay-as-you-go billing on the key's Google Cloud project ([usage & billing](https://ai.dev/rate-limit)). Images cost ~$0.03–$0.24 each depending on model and resolution; the cheapest model (`gemini-3.1-flash-lite-image`, the default) is ~$0.034 per image.
+> **Billing required:** image generation has **no free tier** — free-tier keys get `429 RESOURCE_EXHAUSTED` (quota limit 0) on every image model. Enable pay-as-you-go billing on the key's Google Cloud project ([usage & billing](https://ai.dev/rate-limit)). Images cost ~$0.03–$0.34 each depending on model and resolution; the cheapest model (`gemini-3.1-flash-lite-image`, the default) is ~$0.034 per image.
 
 ### 2. Set the API Key
 
@@ -170,7 +170,7 @@ All optional. The only required setup is `GEMINI_API_KEY` (covered above).
 | `OUTPUT_DIR` | `~/gemini-images` | Default directory for saved images |
 | `DEFAULT_MODEL` | `gemini-3.1-flash-lite-image` | Default Gemini model |
 | `LOG_LEVEL` | `info` | `debug`, `info`, or `error` |
-| `REQUEST_TIMEOUT_MS` | `60000` | API request timeout in milliseconds |
+| `REQUEST_TIMEOUT_MS` | `60000` | API request timeout in milliseconds. 8K renders, and 4K at `HIGH` thinking, always get at least 300000 |
 | `MAX_REQUESTS_PER_HOUR` | `0` (unlimited) | Max image generations per rolling hour |
 | `MAX_COST_PER_HOUR` | `0` (unlimited) | Max estimated cost (USD) per rolling hour |
 | `SESSION_TIMEOUT_MS` | `1800000` (30min) | Multi-turn session expiry |
@@ -238,17 +238,17 @@ Models with no entry (built-in or override) still generate — their cost is rep
 | `prompt` | Yes | Text description or editing instruction |
 | `images` | No | Array of file paths to input/reference images |
 | `model` | No | Gemini model ID |
-| `aspectRatio` | No | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, plus `1:4`, `4:1`, `1:8`, `8:1` (gemini-3.1-flash-image). Validated by the API. |
-| `resolution` | No | `512` (gemini-3.1-flash-image only), `1K`, `2K`, `4K` |
+| `aspectRatio` | No | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, plus `1:4`, `4:1`, `1:8`, `8:1` (Nano Banana 3, Nano Banana 2.1 and gemini-3.1-flash-image). Validated by the API. |
+| `resolution` | No | `512` (gemini-3.1-flash-image only), `1K`, `2K`, `4K`, `8K` (gemini-nano-banana-3 only). See [Models](#models) |
 | `outputDir` | No | Override output directory for this request |
 | `filename` | No | Base name for saved file (e.g. `hero-banner`). Auto-versioned if duplicate. |
 | `subfolder` | No | Subfolder within output directory (e.g. `landing-page`) |
 | `sessionId` | No | Continue a multi-turn editing session from a previous response |
 | `seed` | No | Integer seed for reproducible generation |
-| `grounding` | No | `"web"` = Google Search grounding; `"web+image"` adds image-search results (gemini-3.1-flash-image only). See [Advanced Features](#advanced-features) |
+| `grounding` | No | `"web"` = Google Search grounding; `"web+image"` adds image-search results (Nano Banana 3, Nano Banana 2.1 and gemini-3.1-flash-image). See [Advanced Features](#advanced-features) |
 | `useSearchGrounding` | No | Legacy alias for `grounding: "web"` |
-| `thinkingLevel` | No | `"MINIMAL"` (default) or `"HIGH"` — thinking depth on the gemini-3.1-flash family. See [Advanced Features](#advanced-features) |
-| `videos` | No | Array of file paths to input videos for video-to-image (gemini-3.1-flash family). See [Advanced Features](#advanced-features) |
+| `thinkingLevel` | No | `"MINIMAL"`, `"MEDIUM"` (Nano Banana 3 and 2.1 only) or `"HIGH"`. Omit for the model's default. See [Advanced Features](#advanced-features) |
+| `videos` | No | Array of file paths to input videos for video-to-image (not gemini-3-pro-image or gemini-2.5-flash-image). See [Advanced Features](#advanced-features) |
 | `removeBackground` | No | Return a transparent PNG cutout. `{ "mode": "auto" }` = local AI matte (any subject; default); `{ "mode": "chroma" }` = green screen; `{ "mode": "threshold" }` = white removal (line art). No extra API cost |
 
 ### Example Response
@@ -416,7 +416,7 @@ The model **watches your video and synthesizes a new image from what it understo
 }
 ```
 
-- Supported on the **gemini-3.1-flash family** (`gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`); other models reject it.
+- Supported on `gemini-nano-banana-3`, `gemini-nano-banana-2.1`, `gemini-3.1-flash-image` and `gemini-3.1-flash-lite-image`; other models reject it.
 - Accepts local files (`mp4`, `mov`, `webm`, `avi`, `mpeg`, `wmv`, `flv`, `3gpp`), max 500MB each, up to 3 per call. Each video is uploaded to Google's Files API, polled until processed, used for the call, then deleted. Video tokens count as input (a 2s clip ≈ 140 tokens).
 - **Not combinable with `sessionId`** — sessions are text+image only, and video turns don't create sessions (the upload is deleted after the call, so a stored session would replay a dead reference).
 - Upload + server-side processing happen before the generation call and are bounded by a 120s-per-video processing cap, not by `REQUEST_TIMEOUT_MS` (which only bounds the generation call itself).
@@ -425,17 +425,22 @@ The model **watches your video and synthesizes a new image from what it understo
 
 ### Thinking depth (`thinkingLevel`)
 
-All Gemini 3 image models "think" before rendering. The default `MINIMAL` keeps cost and latency down. Use `"HIGH"` for renders where quality depends on reasoning: infographics, diagrams, menus, dense typography, multi-step compositions.
+These models "think" before rendering, and thinking tokens are billed. Use `"MINIMAL"` to keep cost and latency down, and `"HIGH"` for renders where quality depends on reasoning: infographics, diagrams, menus, dense typography, multi-step compositions.
 
 ```json
 { "prompt": "An infographic explaining the water cycle with labeled diagrams", "thinkingLevel": "HIGH" }
 ```
 
-Supported on the gemini-3.1-flash family (API validates elsewhere). Can be set as a project default via `defaults.generate.thinkingLevel` in the config file.
+| Model | Levels | Default |
+|-------|--------|---------|
+| `gemini-nano-banana-3`, `gemini-nano-banana-2.1` | `MINIMAL`, `MEDIUM`, `HIGH` | `MEDIUM` |
+| `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image` | `MINIMAL`, `HIGH` | `MINIMAL` |
+
+Can be set as a project default via `defaults.generate.thinkingLevel` in the config file; pick a level your model accepts.
 
 ### Image-search grounding (`grounding: "web+image"`)
 
-`grounding: "web"` grounds the render in live Google Search results (weather, stock charts, current events). `"web+image"` — exclusive to `gemini-3.1-flash-image` — also pulls in image-search results, useful for mood boards and trend references.
+`grounding: "web"` grounds the render in live Google Search results (weather, stock charts, current events). `"web+image"` (Nano Banana 3, Nano Banana 2.1 and `gemini-3.1-flash-image`) also pulls in image-search results, useful for mood boards and trend references.
 
 When grounding is used, the response includes a `grounding` object: source `chunks` (URI + title, up to 5), `searchQueries`, and `searchEntryPointHtml`. **Google's Terms of Service require displaying the search suggestions entry point when you show grounded results** — pass `searchEntryPointHtml` through to the user (it is render-ready HTML provided by Google for exactly this purpose).
 
@@ -445,10 +450,12 @@ Not supported on `gemini-3.1-flash-lite-image` (the API rejects grounding there)
 
 | Model | Strengths | Resolution | Notes |
 |-------|-----------|------------|-------|
-| `gemini-3.1-flash-lite-image` | Cheapest (~$0.034/image), video input | 1K | **Default** (Nano Banana 2 Lite). No search grounding; up to 14 reference images but not optimized for multi-image or multi-turn editing — prefer 3.1-flash for those |
-| `gemini-3.1-flash-image` | Speed + quality, search grounding (web + image), video input | 512, 1K, 2K, 4K | ~$0.07/1K image. Up to 10 object + 4 character + 3 style reference images |
+| `gemini-3.1-flash-lite-image` | Cheapest (~$0.034/image), video input | 1K | **Default** (Nano Banana 2 Lite). No search grounding; up to 14 reference images but not optimized for multi-image or multi-turn editing — prefer Nano Banana 3 for those |
+| `gemini-nano-banana-3` | Newest; image editing, search grounding (web + image), video input | 1K, 2K, 4K, 8K | ~$0.034/1K, ~$0.05/2K, ~$0.11/4K, ~$0.34/8K, plus thinking tokens. Up to 10 object + 4 character reference images |
+| `gemini-nano-banana-2.1` | Image editing, search grounding (web + image), video input | 1K, 2K, 4K | Same prices as Nano Banana 3. Up to 10 object + 4 character reference images |
+| `gemini-3.1-flash-image` | Previous generation; search grounding (web + image), video input | 512, 1K, 2K, 4K | ~$0.07/1K image. Google recommends Nano Banana 3 for new projects. Up to 10 object + 4 character reference images |
 | `gemini-3-pro-image` | Best quality, text rendering | 1K, 2K, 4K | ~$0.13/1K image. Up to 6 object + 5 character reference images |
-| `gemini-2.5-flash-image` | Legacy | 1K | Shuts down 2026-10-02 |
+| `gemini-2.5-flash-image` | Legacy | 1K | Shuts down 2027-03-15 |
 
 The retired `-preview` IDs (`gemini-3-pro-image-preview`, `gemini-3.1-flash-image-preview`) may still appear in your key's model list but were retired 2026-06-25 — use the GA IDs above. The server discovers whichever image models your API key supports at startup and validates each request against that live list, so new models work without an update.
 

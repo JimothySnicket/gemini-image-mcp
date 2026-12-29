@@ -56,6 +56,16 @@ describe("calculateUsage — known model", () => {
     expect(result.pricingVerifiedDate).toBe(PRICING_VERIFIED_DATE);
   });
 
+  test("gemini-nano-banana-3 costs match Google's published per-image prices", () => {
+    // https://ai.google.dev/gemini-api/docs/pricing: 1K = 1120 tokens = $0.0336, 8K = 11340 = $0.3402
+    const at = (tokens: number) =>
+      calculateUsage("gemini-nano-banana-3", {
+        candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: tokens }],
+      }).estimatedCost;
+    expect(at(1120)).toBe("$0.0336");
+    expect(at(11340)).toBe("$0.3402");
+  });
+
   test("retired -preview IDs fall back to 'unknown', not a stale cost", () => {
     expect(calculateUsage("gemini-3.1-flash-image-preview", makeMetadata()).estimatedCost).toMatch(/^unknown/);
     expect(calculateUsage("gemini-3-pro-image-preview", makeMetadata()).estimatedCost).toMatch(/^unknown/);

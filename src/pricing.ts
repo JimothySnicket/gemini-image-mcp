@@ -11,13 +11,28 @@ export interface ModelPricing {
 // official Gemini API pricing page. Surfaced in every UsageReport so callers can
 // assess staleness. (There is no pricing API — these rates are maintained by hand;
 // run `npm run check:pricing` to re-verify against the live docs.)
-export const PRICING_VERIFIED_DATE = "2026-09-16";
+export const PRICING_VERIFIED_DATE = "2026-12-29";
 
 // Per-1M-token rates (USD). The estimated cost is computed from the live token
 // counts the API returns, so per-image cost auto-adjusts with resolution; only
 // these rates are static. Unknown models fall back to "unknown" (see below) or a
 // caller-supplied pricingOverrides entry, so a brand-new model still works.
 export const PRICING: Record<string, ModelPricing> = {
+  // Nano Banana 3, GA 2026-12-08 — 1K/2K/4K/8K (~$0.034 / $0.050 / $0.113 / $0.340 per
+  // image). Thinks at MEDIUM by default, so thinking tokens add a little on top.
+  "gemini-nano-banana-3": {
+    inputPerMillion: 1.5,
+    textOutputPerMillion: 7.5,
+    imageOutputPerMillion: 30.0,
+    thinkingPerMillion: 7.5,
+  },
+  // Nano Banana 2.1, GA 2026-10-06 — same rates as 3, up to 4K.
+  "gemini-nano-banana-2.1": {
+    inputPerMillion: 1.5,
+    textOutputPerMillion: 7.5,
+    imageOutputPerMillion: 30.0,
+    thinkingPerMillion: 7.5,
+  },
   // Cheapest tier (Nano Banana 2 Lite), GA 2026 — 1K output only (~$0.034/1K image).
   "gemini-3.1-flash-lite-image": {
     inputPerMillion: 0.25,
@@ -25,7 +40,7 @@ export const PRICING: Record<string, ModelPricing> = {
     imageOutputPerMillion: 30.0,
     thinkingPerMillion: 1.5,
   },
-  // Legacy cheapest — shuts down 2026-10-02. Entry stays until the model is gone.
+  // Legacy — shuts down 2027-03-15. Entry stays until the model is gone.
   "gemini-2.5-flash-image": {
     inputPerMillion: 0.3,
     textOutputPerMillion: 2.5,

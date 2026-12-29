@@ -144,10 +144,12 @@ Structure prompts as: **[Style] [Subject] [Composition] [Context/Atmosphere]**
 
 ## Models
 
-- `gemini-3.1-flash-lite-image` (default) — cheapest (~$0.034/image), 1K. No search grounding; prefer 3.1-flash for multi-image edits and multi-turn sessions.
-- `gemini-3.1-flash-image` — speed + quality, search grounding (web + image), video input, 512–4K (~$0.07/1K image).
+- `gemini-3.1-flash-lite-image` (default) — cheapest (~$0.034/image), 1K. No search grounding; prefer Nano Banana 3 for multi-image edits and multi-turn sessions.
+- `gemini-nano-banana-3` — newest: editing, search grounding (web + image), video input, 1K–8K (~$0.034/1K image plus thinking; 8K is ~$0.34 and can take minutes).
+- `gemini-nano-banana-2.1` — same prices and features as Nano Banana 3 here, but up to 4K.
+- `gemini-3.1-flash-image` — previous generation, search grounding (web + image), video input, 512–4K (~$0.07/1K image).
 - `gemini-3-pro-image` — best quality, text rendering, up to 4K (~$0.13/1K image).
-- `gemini-2.5-flash-image` — legacy, 1K. Shuts down 2026-10-02.
+- `gemini-2.5-flash-image` — legacy, 1K. Shuts down 2027-03-15.
 
 Use the GA IDs above; the `-preview` IDs retired 2026-06-25. The server validates the model against whatever your API key supports. Image generation requires a billing-enabled API key — free-tier keys get 429 on every image model.
 
@@ -155,9 +157,9 @@ Use the GA IDs above; the `-preview` IDs retired 2026-06-25. The server validate
 
 Use these only when the task calls for them:
 
-- **Video-to-image** (`videos: ["./clip.mp4"]`) — the model watches the video and creates a NEW image from what it understood (not a frame grab): YouTube thumbnails, posters from footage, summary infographics of tutorials, style-transferred stills. gemini-3.1-flash family only; not with `sessionId`. Only with videos the user has rights to.
-- **Thinking depth** (`thinkingLevel: "HIGH"`) — for infographics, diagrams, menus, or dense typography where the render depends on reasoning. Default MINIMAL is fine for everything else (and cheaper).
-- **Search grounding** (`grounding`) — `"web"` for current facts (weather, charts, news); `"web+image"` (3.1-flash only) for mood boards and visual trend references. When a response includes a `grounding` object, show the user its sources — and display `searchEntryPointHtml` when presenting grounded results (Google ToS requirement). Not supported on the default Lite model — switch to `gemini-3.1-flash-image`.
+- **Video-to-image** (`videos: ["./clip.mp4"]`) — the model watches the video and creates a NEW image from what it understood (not a frame grab): YouTube thumbnails, posters from footage, summary infographics of tutorials, style-transferred stills. Not on `gemini-3-pro-image` or `gemini-2.5-flash-image`; not with `sessionId`. Only with videos the user has rights to.
+- **Thinking depth** (`thinkingLevel: "HIGH"`) — for infographics, diagrams, menus, or dense typography where the render depends on reasoning. Otherwise omit it for the model's default, or use `"MINIMAL"` for speed and cost. `"MEDIUM"` works on Nano Banana 3 and 2.1 only.
+- **Search grounding** (`grounding`) — `"web"` for current facts (weather, charts, news); `"web+image"` (Nano Banana 3, 2.1 and 3.1-flash-image) for mood boards and visual trend references. When a response includes a `grounding` object, show the user its sources — and display `searchEntryPointHtml` when presenting grounded results (Google ToS requirement). Not supported on the default Lite model — switch to `gemini-nano-banana-3`.
 
 ## Important
 
