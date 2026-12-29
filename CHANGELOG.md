@@ -2,7 +2,7 @@
 
 All notable changes to this project.
 
-## [0.7.1] - Unreleased
+## [0.7.1] - 2026-12-29
 
 ### Fixed
 - **Background removal (`mode: "auto"`) failed on a fresh Windows install** in 0.6.2 and 0.7.0 (0.5.0 was fine). The matte engine installed on first use brought its own older `sharp`, and two `sharp` versions can't run in one process on Windows ("colourspace: parameter space not set"). It is now pinned to the version already loaded, and an engine installed by an older version is replaced.
