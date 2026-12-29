@@ -14,6 +14,7 @@ All notable changes to this project.
 ### Fixed
 - **Cost estimates were too low.** Output tokens that Google doesn't label in its breakdown are now priced, and the session total and `maxCostPerHour` no longer round each image to a whole cent.
 - **`process_image` resize now enlarges when you give only a width or only a height.** Before, a picture smaller than the size asked for came back unchanged, while the result said it had been resized. If you used a single width as an upper limit, check the picture's size first: smaller pictures are now enlarged to it.
+- **`process_image` crop now works alongside `trim` and `resize`.** A smart crop (`attention` or `entropy`) followed by a resize lost the crop, including the README's own example. After a trim, a smart crop came out the wrong shape and a centre crop could fail with "bad extract area".
 
 ## [0.7.1] - 2026-12-29
 

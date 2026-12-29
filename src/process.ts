@@ -68,7 +68,10 @@ export async function processImage(
   const metadata = await sharp(params.imagePath).metadata();
   log.info(`Processing: ${params.imagePath} (${metadata.width}x${metadata.height} ${metadata.format})`);
 
-  // Apply operations in order: trim → removeBackground → crop → resize → format
+  // Apply operations in order: trim → removeBackground → crop → resize → format.
+  // sharp doesn't chain steps: it keeps one resize per pass and measures from the original
+  // picture. Finishing a step means later ones start from its result.
+  const finishStep = async () => sharp(await pipeline.png().toBuffer());
 
   if (params.trim) {
     pipeline = pipeline.trim();
@@ -106,8 +109,8 @@ export async function processImage(
   }
 
   if (params.crop) {
-    const imgW = metadata.width ?? 0;
-    const imgH = metadata.height ?? 0;
+    if (params.trim) pipeline = await finishStep();
+    const { width: imgW, height: imgH } = params.trim ? await pipeline.metadata() : metadata;
 
     if (params.crop.aspectRatio) {
       // Parse aspect ratio string like "16:9"
@@ -128,6 +131,7 @@ export async function processImage(
           fit: "cover",
           position: fit,
         });
+        if (params.resize) pipeline = await finishStep();
         operations.push(`crop(${params.crop.aspectRatio},${strategy})`);
       } else {
         // Center crop to aspect ratio
