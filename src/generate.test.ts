@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { GoogleGenAI } from "@google/genai";
-import { isUsableImageModel, buildGenerateConfig, effectiveTimeoutMs, withUploadedVideos, extractGroundingInfo } from "./generate.js";
+import { isUsableImageModel, modelProblem, nonImageModelHint, usesNativeAlpha, buildGenerateConfig, effectiveTimeoutMs, withUploadedVideos, extractGroundingInfo } from "./generate.js";
 
 // Tests for the model-discovery filter. isUsableImageModel is a pure function over
 // the shape the live API returns ({ name, supportedActions }), so no API calls are
@@ -89,6 +89,56 @@ describe("isUsableImageModel", () => {
   test("excludes a model with no usable name", () => {
     expect(isUsableImageModel({})).toBe(false);
     expect(isUsableImageModel({ name: "" })).toBe(false);
+  });
+});
+
+describe("modelProblem", () => {
+  const discovered = { callable: ["gemini-3.1-flash-image", "gemini-renamed-picture-4"], image: ["gemini-3.1-flash-image"] };
+
+  test("a callable model we don't recognise as an image model is still allowed", () => {
+    expect(modelProblem("gemini-renamed-picture-4", discovered)).toBeNull();
+  });
+
+  test("a model Google doesn't list is refused, with suggestions", () => {
+    const problem = modelProblem("gemini-typo", discovered);
+    expect(problem).toContain('"gemini-typo" is not available');
+    expect(problem).toContain("gemini-3.1-flash-image");
+  });
+
+  test("API errors for an unrecognised model name the known image models", () => {
+    expect(nonImageModelHint("gemini-renamed-picture-4", discovered)).toContain("gemini-3.1-flash-image");
+    expect(nonImageModelHint("gemini-3.1-flash-image", discovered)).toBe("");
+    expect(nonImageModelHint("anything", null)).toBe("");
+  });
+
+  test("nothing is refused when discovery failed or came back empty", () => {
+    expect(modelProblem("anything", null)).toBeNull();
+    expect(modelProblem("anything", { callable: [], image: [] })).toBeNull();
+  });
+});
+
+describe("native transparency", () => {
+  test("used for auto removal on Nano Banana 3 only", () => {
+    expect(usesNativeAlpha("gemini-nano-banana-3", {})).toBe(true);
+    expect(usesNativeAlpha("gemini-nano-banana-3", { mode: "auto" })).toBe(true);
+    expect(usesNativeAlpha("gemini-nano-banana-2.1", { mode: "auto" })).toBe(false);
+    expect(usesNativeAlpha("gemini-3.1-flash-lite-image", {})).toBe(false);
+  });
+
+  test("not used when removal is off or a local keyer was asked for", () => {
+    expect(usesNativeAlpha("gemini-nano-banana-3")).toBe(false);
+    expect(usesNativeAlpha("gemini-nano-banana-3", { mode: "chroma" })).toBe(false);
+    expect(usesNativeAlpha("gemini-nano-banana-3", { color: "#00FF00" })).toBe(false);
+    expect(usesNativeAlpha("gemini-nano-banana-3", { mode: "threshold" })).toBe(false);
+  });
+
+  test("asks for a transparent background only when used", () => {
+    const on = buildGenerateConfig({ aspectRatio: "1:1" }, { needsTextMode: false, nativeAlpha: true });
+    expect(on.httpOptions).toEqual({
+      extraBody: { generationConfig: { imageConfig: { background: "TRANSPARENT" } } },
+    });
+    expect(on.imageConfig).toEqual({ aspectRatio: "1:1" });
+    expect(buildGenerateConfig({}, { needsTextMode: false }).httpOptions).toBeUndefined();
   });
 });
 

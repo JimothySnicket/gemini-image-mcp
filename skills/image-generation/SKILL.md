@@ -74,7 +74,13 @@ Create a solid colour canvas with `process_image`, then feed it to `generate_ima
 ```
 This is better than chroma key for yellow, green, or glass/reflective subjects.
 
-**Transparent asset from green screen (two-step pipeline):**
+**Transparent asset (one call — recommended):**
+```json
+{"prompt": "A glossy red sneaker, product photo", "model": "gemini-nano-banana-3", "removeBackground": {"mode": "auto"}}
+```
+Works on any subject, including hair and fine detail. To cut one object out of a photo, add `images` and say what to keep ("cut out only the mug"). Other models work too, using a local matte that downloads once on first use.
+
+**Transparent asset from green screen (two-step, no matte download):**
 Generate on green, then chroma key locally for free. Best for high-contrast subjects (dark/red/blue on green):
 ```json
 // Step 1: generate_image
@@ -130,7 +136,8 @@ Strategies: `center` (default, crops from center), `attention` (shifts crop towa
 ### When to use which tool
 - **process_image** — crop, resize, format convert, threshold bg removal (white backgrounds), chroma key bg removal (green screen), trim. Free and instant.
 - **Canvas approach** (generate_image with a solid colour input image) — when you want a subject on a specific background, especially for yellow, green, or glass subjects. One API call, correct lighting.
-- **Green screen + process_image** — when you need a transparent PNG for compositing. Best for high-contrast subjects (red, blue, black, white on green). Two calls, processing is free.
+- **generate_image with `removeBackground`** — when you need a transparent PNG. One call, any subject.
+- **Green screen + process_image** — a transparent PNG on a model other than Nano Banana 3 without the one-time matte download. Best for high-contrast subjects (red, blue, black, white on green).
 - **generate_image with images** — AI-powered editing: style changes, complex background removal (any background, any subject), content-aware modifications. Costs ~$0.04 per operation.
 
 ## Prompt Tips

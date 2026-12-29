@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod/v4";
 import { createRequire } from "module";
-import { discoverModels, generateImage } from "./generate.js";
+import { checkModel, discoverModels, generateImage } from "./generate.js";
 import { processImage } from "./process.js";
 import { loadConfig, initConfig, GROUNDING_MODES, RESOLUTIONS, THINKING_LEVELS } from "./config.js";
 import { initTracker } from "./tracker.js";
@@ -37,7 +37,7 @@ server.registerTool(
       "Generate or edit images using Google Gemini. " +
       "Provide just a prompt for text-to-image generation. " +
       "Add image file paths to edit or use reference images. " +
-      "Set removeBackground to get a transparent PNG cutout in one call (local AI matte; works on any subject, no extra API cost). " +
+      "Set removeBackground to get a transparent PNG cutout in one call (works on any subject, no extra API cost). " +
       "Returns the saved file path, model used, token counts, and estimated cost. " +
       "Advanced inputs (video-to-image, thinking depth, image-search grounding): see the README's Advanced Features section.",
     inputSchema: {
@@ -72,7 +72,7 @@ server.registerTool(
         .optional(z.string())
         .describe(
           "Image aspect ratio (defers to the API — unsupported values are rejected by Gemini). " +
-            "Defaults to config value or 1:1. Current models support: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, " +
+            "Set it if the shape matters: when omitted (and not in config), the model picks one, often wide. Supported: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, " +
             "9:16, 16:9, 21:9, plus 1:4, 4:1, 1:8, 8:1 on gemini-nano-banana-3, gemini-nano-banana-2.1 and gemini-3.1-flash-image.",
         ),
       resolution: z
@@ -128,8 +128,8 @@ server.registerTool(
             mode: z
               .optional(z.enum(["auto", "chroma", "threshold"]))
               .describe(
-                "How to cut out the background. 'auto' (default) = local AI semantic matte (BiRefNet): " +
-                  "best quality, works on ANY subject incl. green/yellow/glass/reflective, no special prompt, no extra API cost. " +
+                "How to cut out the background. 'auto' (default) = best quality, works on ANY subject, no special prompt, no extra API cost: " +
+                  "gemini-nano-banana-3 makes the transparency itself, other models use a local AI matte (BiRefNet). " +
                   "On first use the matte engine ('@huggingface/transformers') auto-installs (a one-time pause; set GEMINI_IMAGE_AUTO_INSTALL=0 to disable, then it falls back with install instructions). " +
                   "'chroma' = generate on a green screen then HSV-key it (zero-dependency, instant, but can damage " +
                   "green/yellow/reflective subjects — prefer 'auto' for those). 'threshold' = generate on white then remove white (line art / logos).",
@@ -147,7 +147,7 @@ server.registerTool(
         )
         .describe(
           "Return a transparent PNG cutout in one call. Omit for a normal opaque image. " +
-            "Default mode 'auto' runs a local AI matte (no extra API cost; first use downloads a ~one-time model). " +
+            "With input images it can also cut out one described object (e.g. 'only the mug') on gemini-nano-banana-3. " +
             "Supplying `color` implies chroma and `threshold` implies threshold — these override the 'auto' default.",
         ),
     },
@@ -383,7 +383,7 @@ async function main() {
     log.info(`  Available image models (${models.length}): ${models.join(", ")}`);
     if (models.length === 0) {
       log.error("No image-capable models found for this API key.");
-    } else if (!models.includes(config.defaultModel)) {
+    } else if (checkModel(config.defaultModel)) {
       log.error(
         `Default model "${config.defaultModel}" not found in available models. ` +
           `Available: ${models.join(", ")}`,

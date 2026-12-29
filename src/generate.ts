@@ -14,6 +14,8 @@ import { log, resolveOutputDir, saveImage } from "./utils.js";
 import {
   applyOptionalBackgroundRemoval,
   buildPromptText,
+  hasTransparentBackground,
+  resolveMode,
   type RemoveBgOptions,
 } from "./background.js";
 
@@ -91,22 +93,66 @@ export interface DiscoverableModel {
   supportedGenerationMethods?: string[];
 }
 
+const bareName = (model: DiscoverableModel): string => (model.name ?? "").replace("models/", "");
+
 /**
- * Decide whether a discovered model is usable by this server: its name must look
- * image-capable AND it must support the `generateContent` action we call. This
- * defers "what counts as a usable image model" to the live API instead of a
- * hardcoded allowlist — Imagen models (which expose only `predict`) drop out
- * naturally, with no model-name special-casing. If the API reports no actions
- * for a model we include it (safe direction: list it and let per-request
- * validation or the API reject, rather than hiding a model on missing metadata).
- * Exported for unit testing.
+ * True when the server can call this model: it supports the `generateContent` action.
+ * Imagen models (which expose only `predict`) drop out naturally. If the API reports no
+ * actions we include it (safe direction: let the API reject, rather than hide a model).
  */
-export function isUsableImageModel(model: DiscoverableModel): boolean {
-  const name = (model.name ?? "").replace("models/", "");
-  const looksImage = IMAGE_MODEL_PATTERNS.some((p) => name.includes(p));
-  if (!looksImage) return false;
+export function isCallableModel(model: DiscoverableModel): boolean {
+  if (!bareName(model)) return false;
   const actions = model.supportedActions ?? model.supportedGenerationMethods ?? [];
   return actions.length === 0 || actions.includes("generateContent");
+}
+
+/**
+ * True when a callable model also looks image-capable by name. Used only to suggest models
+ * (startup log, error messages), never to refuse one: Google's naming has changed before,
+ * and refusing on the name locked out Nano Banana 2.1 and 3. Exported for unit testing.
+ */
+export function isUsableImageModel(model: DiscoverableModel): boolean {
+  return IMAGE_MODEL_PATTERNS.some((p) => bareName(model).includes(p)) && isCallableModel(model);
+}
+
+/**
+ * Error text when a requested model isn't one this API key can call, or null to go ahead.
+ * Judged against every callable model Google lists, so one we don't recognise as an image
+ * model still goes through and Google decides. Exported for unit testing.
+ */
+export function modelProblem(
+  model: string,
+  discovered: { callable: string[]; image: string[] } | null,
+): string | null {
+  if (!discovered?.callable.length || discovered.callable.includes(model)) return null;
+  return (
+    `Model "${model}" is not available. ` +
+    `Image-capable models for your API key: ${discovered.image.join(", ")}`
+  );
+}
+
+/**
+ * Extra text for an API error when the model doesn't look like an image model. Google's own
+ * message can mislead: a text model gets "Image generation is not available in your country".
+ * Exported for unit testing.
+ */
+export function nonImageModelHint(
+  model: string,
+  discovered: { callable: string[]; image: string[] } | null,
+): string {
+  if (!discovered?.image.length || discovered.image.includes(model)) return "";
+  return ` ("${model}" may not be an image model. Known image models: ${discovered.image.join(", ")})`;
+}
+
+// Models that can return real transparency themselves (imageConfig.background).
+const NATIVE_ALPHA_MODELS = new Set(["gemini-nano-banana-3"]);
+
+/**
+ * True when a background-removal request should use the model's own transparency instead of
+ * the local matte: "auto" mode on a model that supports it. Exported for unit testing.
+ */
+export function usesNativeAlpha(model: string, removeBackground?: RemoveBgOptions): boolean {
+  return !!removeBackground && NATIVE_ALPHA_MODELS.has(model) && resolveMode(removeBackground) === "auto";
 }
 
 /**
@@ -120,13 +166,16 @@ export function isUsableImageModel(model: DiscoverableModel): boolean {
  *   results via searchTypes (the API rejects it on models without support). The
  *   deprecated useSearchGrounding boolean maps to "web" when grounding is unset.
  * - thinkingLevel maps into thinkingConfig (levels vary by model; API validates).
+ * - nativeAlpha asks the model for a transparent background. @google/genai 2.x drops
+ *   imageConfig.background (typed only from 3.8, which needs Node 22), so it goes through
+ *   extraBody, which the SDK deep-merges into the request.
  */
 export function buildGenerateConfig(
   params: Pick<
     GenerateImageParams,
     "aspectRatio" | "resolution" | "seed" | "grounding" | "thinkingLevel"
   >,
-  opts: { needsTextMode: boolean },
+  opts: { needsTextMode: boolean; nativeAlpha?: boolean },
 ): Record<string, unknown> {
   const imageConfig: Record<string, string> = {};
   if (params.aspectRatio) imageConfig.aspectRatio = params.aspectRatio;
@@ -146,6 +195,12 @@ export function buildGenerateConfig(
 
   if (params.thinkingLevel) {
     generateConfig.thinkingConfig = { thinkingLevel: params.thinkingLevel };
+  }
+
+  if (opts.nativeAlpha) {
+    generateConfig.httpOptions = {
+      extraBody: { generationConfig: { imageConfig: { background: "TRANSPARENT" } } },
+    };
   }
   return generateConfig;
 }
@@ -169,7 +224,7 @@ export function effectiveTimeoutMs(
   return slow ? Math.max(configuredMs, SLOW_RENDER_TIMEOUT_MS) : configuredMs;
 }
 
-let cachedAvailableModels: string[] | null = null;
+let discoveredModels: { callable: string[]; image: string[] } | null = null;
 
 // --- Multi-turn session management ---
 
@@ -214,26 +269,27 @@ function getClient(): GoogleGenAI {
 
 export async function discoverModels(): Promise<string[]> {
   const ai = getClient();
-  const imageModels: string[] = [];
+  const callable: string[] = [];
+  const image: string[] = [];
 
   try {
     const pager = await ai.models.list({ config: { pageSize: 100 } });
     for await (const model of pager) {
-      if (isUsableImageModel(model)) {
-        imageModels.push((model.name ?? "").replace("models/", ""));
-      }
+      if (isCallableModel(model)) callable.push(bareName(model));
+      if (isUsableImageModel(model)) image.push(bareName(model));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`Failed to list models (is your API key valid?): ${msg}`);
   }
 
-  cachedAvailableModels = imageModels;
-  return imageModels;
+  discoveredModels = { callable, image };
+  return image;
 }
 
-export function getAvailableModels(): string[] | null {
-  return cachedAvailableModels;
+/** Why `model` can't be used with this API key, or null if it can (or discovery hasn't run). */
+export function checkModel(model: string): string | null {
+  return modelProblem(model, discoveredModels);
 }
 
 /**
@@ -415,14 +471,9 @@ export async function generateImage(
   // Check rate limits before doing anything
   checkRateLimit();
 
-  // Validate model against discovered models if available
-  const available = getAvailableModels();
-  if (available && available.length > 0 && !available.includes(model)) {
-    throw new Error(
-      `Model "${model}" is not available. ` +
-        `Image-capable models for your API key: ${available.join(", ")}`,
-    );
-  }
+  // Validate model against the models Google lists for this key, if discovery worked
+  const problem = checkModel(model);
+  if (problem) throw new Error(problem);
 
   log.info(`Generating image with model=${model}`);
   log.debug("Params:", JSON.stringify(params, null, 2));
@@ -495,8 +546,10 @@ export async function generateImage(
   // attached just before the call below.
   const isSession = !!(sessionId && sessions.has(sessionId));
   const hasInputImages = !!(params.images?.length);
+  const nativeAlpha = usesNativeAlpha(model, params.removeBackground);
   const generateConfig = buildGenerateConfig(params, {
     needsTextMode: isSession || hasInputImages || hasVideos,
+    nativeAlpha,
   });
 
   const startTime = Date.now();
@@ -545,7 +598,7 @@ export async function generateImage(
     // Gemini API errors from @google/genai include the response body (status + JSON);
     // no API keys are present (the key travels as a request header, not in error messages).
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Gemini API error: ${msg}`);
+    throw new Error(`Gemini API error: ${msg}${nonImageModelHint(model, discoveredModels)}`);
   }
 
   const elapsed = Date.now() - startTime;
@@ -630,10 +683,13 @@ export async function generateImage(
   // searchEntryPointHtml (render-ready HTML) is passed through for the client to display.
   const grounding = extractGroundingInfo(response.candidates?.[0]?.groundingMetadata);
 
-  // Optional one-call background removal → transparent PNG. Runs locally on the
-  // generated image and NEVER discards a paid generation: applyOptionalBackgroundRemoval
-  // falls back to the opaque image with a warning if removal throws.
-  const removal = await applyOptionalBackgroundRemoval(imageData, imageMimeType, params.removeBackground);
+  // Optional one-call background removal → transparent PNG. If the model already returned a
+  // cutout, keep it; otherwise remove the background locally. NEVER discards a paid generation:
+  // applyOptionalBackgroundRemoval falls back to the opaque image with a warning if it throws.
+  const removal =
+    nativeAlpha && (await hasTransparentBackground(Buffer.from(imageData, "base64")))
+      ? { imageData, mimeType: imageMimeType, operations: [`native-alpha(${model})`], backgroundRemoved: true, warning: undefined }
+      : await applyOptionalBackgroundRemoval(imageData, imageMimeType, params.removeBackground);
   imageData = removal.imageData;
   imageMimeType = removal.mimeType;
   const operations = removal.operations;

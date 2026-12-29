@@ -16,7 +16,7 @@
         "typescript": "^6.0.3",
       },
       "peerDependencies": {
-        "@huggingface/transformers": "^4.2.0",
+        "@huggingface/transformers": "^4.4.0",
       },
       "optionalPeers": [
         "@huggingface/transformers",

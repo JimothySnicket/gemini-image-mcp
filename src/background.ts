@@ -1,7 +1,8 @@
 import sharp, { type Sharp } from "sharp";
 import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { log } from "./utils.js";
@@ -193,7 +194,7 @@ export function keyBackgroundPixels(
 // require (CJS entry) so a just-installed package resolves within the SAME process — a
 // dynamic import() can cache the not-found resolution and miss it.
 const TRANSFORMERS_PKG = "@huggingface/transformers";
-const TRANSFORMERS_VERSION = "4.2.0";
+const TRANSFORMERS_VERSION = "4.4.0";
 
 // On-demand install goes into an isolated vendor dir with its OWN package.json. Installing
 // the package directly into the server package is a no-op — npm sees it as the (optional)
@@ -201,6 +202,37 @@ const TRANSFORMERS_VERSION = "4.2.0";
 // load it by absolute path (which also avoids the bare-specifier resolution cache).
 const VENDOR_DIR = fileURLToPath(new URL("../.matte/", import.meta.url)); // pkgRoot/.matte/
 const VENDOR_MODULE = join(VENDOR_DIR, "node_modules", "@huggingface", "transformers");
+
+// Where the downloaded matte model is kept. The transformers.js default is inside its own
+// package folder, which under npx is deep enough to pass Windows' 260-character path limit
+// (the native ONNX loader then reports "File doesn't exist"). A short folder in the user's
+// home avoids that, and lets the model survive upgrades instead of downloading again.
+const MODEL_CACHE_DIR = join(homedir(), ".cache", "gemini-image-mcp", "models");
+
+/**
+ * package.json for the on-demand install. transformers.js depends on sharp too, and two
+ * different sharp versions in one process break on Windows: they share one libvips DLL, so
+ * the second fails with "colourspace: parameter space not set". Overriding to the exact
+ * version we already loaded keeps them identical, whatever version npm gave this user.
+ * Exported for unit testing.
+ */
+export function vendorManifest(sharpVersion: string | undefined = sharp.versions.sharp): string {
+  return JSON.stringify({
+    name: "gemini-image-matte-deps",
+    private: true,
+    dependencies: { [TRANSFORMERS_PKG]: TRANSFORMERS_VERSION },
+    ...(sharpVersion ? { overrides: { sharp: sharpVersion } } : {}),
+  });
+}
+
+/** True when the vendor folder was installed for a different transformers or sharp version. */
+function vendorIsStale(): boolean {
+  try {
+    return readFileSync(join(VENDOR_DIR, "package.json"), "utf8") !== vendorManifest();
+  } catch {
+    return false; // nothing installed yet
+  }
+}
 
 /** Runtime auto-install is ON by default; opt out with GEMINI_IMAGE_AUTO_INSTALL=0 (or false). */
 function autoInstallEnabled(): boolean {
@@ -219,7 +251,7 @@ function transformersImportSpecifier(): string | null {
   if (paths.some((p) => existsSync(join(p, "@huggingface", "transformers", "package.json")))) {
     return TRANSFORMERS_PKG;
   }
-  if (existsSync(join(VENDOR_MODULE, "package.json"))) {
+  if (existsSync(join(VENDOR_MODULE, "package.json")) && !vendorIsStale()) {
     // Require a RESOLVABLE entry, not just a manifest: a partial/interrupted npm install can
     // leave package.json without the actual module. Treat that as absent (return null) so the
     // auto-install retry path re-runs instead of importing an incomplete package.
@@ -243,15 +275,10 @@ function installTransformers(): Promise<void> {
           `(this can take a minute). Set GEMINI_IMAGE_AUTO_INSTALL=0 to disable.`,
       );
       try {
+        // Start clean when versions changed: npm can keep old versions from an existing tree.
+        if (vendorIsStale()) rmSync(VENDOR_DIR, { recursive: true, force: true });
         mkdirSync(VENDOR_DIR, { recursive: true });
-        writeFileSync(
-          join(VENDOR_DIR, "package.json"),
-          JSON.stringify({
-            name: "gemini-image-matte-deps",
-            private: true,
-            dependencies: { [TRANSFORMERS_PKG]: TRANSFORMERS_VERSION },
-          }),
-        );
+        writeFileSync(join(VENDOR_DIR, "package.json"), vendorManifest());
       } catch (e) {
         installPromise = null;
         reject(e);
@@ -337,6 +364,16 @@ async function loadTransformersUncached(): Promise<Record<string, unknown>> {
   }
 }
 
+/** Point transformers.js at our model folder; keep its default if the home folder isn't writable. */
+function useModelCacheDir(tf: Record<string, unknown>): void {
+  try {
+    mkdirSync(MODEL_CACHE_DIR, { recursive: true });
+    (tf.env as { cacheDir: string }).cacheDir = MODEL_CACHE_DIR;
+  } catch (err) {
+    log.info(`[background] can't use ${MODEL_CACHE_DIR} (${err instanceof Error ? err.message : String(err)}); using the default model folder`);
+  }
+}
+
 // Cached pipeline promise. transformers.js + the model are only loaded the first time
 // an "auto" removal is requested, so startup stays light.
 let mattePipelinePromise: Promise<unknown> | null = null;
@@ -345,6 +382,7 @@ async function loadMattePipeline(): Promise<unknown> {
   if (!mattePipelinePromise) {
     mattePipelinePromise = (async () => {
       const tf = await loadTransformers();
+      useModelCacheDir(tf);
       const pipeline = tf.pipeline as (task: string, model: string, opts?: unknown) => Promise<unknown>;
       log.info(
         `[background] loading matte model ${MATTE_MODEL_ID}@${MATTE_MODEL_REVISION.slice(0, 8)} — first use downloads it once (~one-time), then it is cached locally.`,
@@ -387,8 +425,8 @@ export async function matteToPng(inputBuffer: Buffer): Promise<Buffer> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // Keep the raw cause (which can include local cache paths) out of the user-facing
-    // message; log it for debugging and surface only actionable guidance.
-    log.debug(`[background] matte unavailable: ${msg}`);
+    // message; log it and surface only actionable guidance.
+    log.error(`[background] matte unavailable: ${msg}`);
     throw new Error(
       `The 'auto' AI matte is unavailable — couldn't load or auto-install '${TRANSFORMERS_PKG}'. ` +
         `Install it manually (\`npm i @huggingface/transformers\`) or use removeBackground ` +
@@ -404,6 +442,23 @@ export async function matteToPng(inputBuffer: Buffer): Promise<Buffer> {
   const result = await (segmenter as (img: unknown) => Promise<unknown>)(image);
   const out = Array.isArray(result) ? result[0] : result;
   return (out as { toSharp(): Sharp }).toSharp().png().toBuffer();
+}
+
+/**
+ * True when an image already has a cut-out background: at least one corner is clear.
+ * An alpha channel alone proves nothing, because an opaque PNG can have one too. Never
+ * throws: an image that can't be read counts as opaque, so a paid generation isn't lost here.
+ */
+export async function hasTransparentBackground(input: Buffer): Promise<boolean> {
+  try {
+    const { data, info } = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const alphaAt = (x: number, y: number) => data[(y * info.width + x) * info.channels + 3];
+    const [right, bottom] = [info.width - 1, info.height - 1];
+    // Google notes that empty areas can hold trace alpha of 1-5, so anything under 16 is clear.
+    return [alphaAt(0, 0), alphaAt(right, 0), alphaAt(0, bottom), alphaAt(right, bottom)].some((a) => a < 16);
+  } catch {
+    return false;
+  }
 }
 
 /**
