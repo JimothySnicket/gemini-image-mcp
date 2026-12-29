@@ -135,14 +135,22 @@ export function calculateUsage(
     if (detail.modality === "TEXT") textTokens += detail.tokenCount ?? 0;
   }
 
+  // Google often leaves some output tokens out of its breakdown; skipping them made estimates
+  // too low. Beside a labelled image they are text or thinking, so price them as text. With no
+  // breakdown at all, assume the output is an image: too high is safer than too low for a cap.
+  const unlabelled = Math.max(0, output - imageTokens - textTokens);
+  const hasBreakdown = !!metadata?.candidatesTokensDetails?.length;
+  const billedText = textTokens + (hasBreakdown ? unlabelled : 0);
+  const billedImage = imageTokens + (hasBreakdown ? 0 : unlabelled);
+
   const pricing = resolvePricing(model, overrides);
   let estimatedCost = "unknown (model not in pricing table)";
 
   if (pricing) {
     const cost =
       (prompt / 1_000_000) * pricing.inputPerMillion +
-      (textTokens / 1_000_000) * pricing.textOutputPerMillion +
-      (imageTokens / 1_000_000) * pricing.imageOutputPerMillion +
+      (billedText / 1_000_000) * pricing.textOutputPerMillion +
+      (billedImage / 1_000_000) * pricing.imageOutputPerMillion +
       (thinking / 1_000_000) * pricing.thinkingPerMillion;
     estimatedCost = `$${cost.toFixed(4)}`;
   } else {

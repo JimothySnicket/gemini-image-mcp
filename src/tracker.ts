@@ -8,6 +8,8 @@ export interface ManifestEntry {
   timestamp: string;
   filename: string;
   path: string;
+  /** Every saved picture, when one request returned several. */
+  images?: string[];
   prompt: string;
   model: string;
   aspectRatio?: string;
@@ -55,7 +57,7 @@ function getManifestPath(): string {
 
 function parseCost(cost: string): number {
   const match = cost.match(/\$?([\d.]+)/);
-  return match ? Math.round(parseFloat(match[1]) * 100) : 0;
+  return match ? parseFloat(match[1]) * 100 : 0;
 }
 
 /** Drop window entries older than the 1h cutoff. Called lazily on read. */

@@ -54,7 +54,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 
 ### process_image — Local (free, no API calls)
 - **Crop** — pixel-exact, aspect ratio (center), or focal point (attention/entropy)
-- **Resize** — to width, height, or both (maintains aspect ratio)
+- **Resize** — enlarge or shrink to a width, height, or both (maintains aspect ratio)
 - **Background removal** — threshold-based (white backgrounds) or chroma key (green screen, any solid colour)
 - **Chroma key pipeline** — HSV keying with smoothstep feather, spill suppression, and edge anti-aliasing
 - **Trim** — auto-remove whitespace borders
@@ -65,6 +65,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 - **Generation manifest** — `generations.jsonl` logs every generation with prompt, params, cost
 - **Full aspect ratio support** — 1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4, 21:9
 - **Resolution control** — 512 to 8K, depending on the model
+- **Layers and upscaling** — split a picture into separate layers, or redraw a small one larger (Nano Banana 3)
 
 ## Setup
 
@@ -170,7 +171,7 @@ All optional. The only required setup is `GEMINI_API_KEY` (covered above).
 | `OUTPUT_DIR` | `~/gemini-images` | Default directory for saved images |
 | `DEFAULT_MODEL` | `gemini-3.1-flash-lite-image` | Default Gemini model |
 | `LOG_LEVEL` | `info` | `debug`, `info`, or `error` |
-| `REQUEST_TIMEOUT_MS` | `60000` | API request timeout in milliseconds. 8K renders, and 4K at `HIGH` thinking, always get at least 300000 |
+| `REQUEST_TIMEOUT_MS` | `300000` (5min) | How long to wait for one image. Most take seconds; layers, 4K and 8K can take minutes. Your MCP client may have a shorter limit of its own |
 | `MAX_REQUESTS_PER_HOUR` | `0` (unlimited) | Max image generations per rolling hour |
 | `MAX_COST_PER_HOUR` | `0` (unlimited) | Max estimated cost (USD) per rolling hour |
 | `SESSION_TIMEOUT_MS` | `1800000` (30min) | Multi-turn session expiry |
@@ -236,7 +237,7 @@ Models with no entry (built-in or override) still generate — their cost is rep
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `prompt` | Yes | Text description or editing instruction |
-| `images` | No | Array of file paths to input/reference images |
+| `images` | No | Array of file paths to input/reference images (PNG, JPEG, WebP or HEIC) |
 | `model` | No | Gemini model ID |
 | `aspectRatio` | No | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, plus `1:4`, `4:1`, `1:8`, `8:1` (Nano Banana 3, Nano Banana 2.1 and gemini-3.1-flash-image). Validated by the API. |
 | `resolution` | No | `512` (gemini-3.1-flash-image only), `1K`, `2K`, `4K`, `8K` (gemini-nano-banana-3 only). See [Models](#models) |
@@ -246,6 +247,7 @@ Models with no entry (built-in or override) still generate — their cost is rep
 | `sessionId` | No | Continue a multi-turn editing session from a previous response |
 | `seed` | No | Integer seed for reproducible generation |
 | `grounding` | No | `"web"` = Google Search grounding; `"web+image"` adds image-search results (Nano Banana 3, Nano Banana 2.1 and gemini-3.1-flash-image). See [Advanced Features](#advanced-features) |
+| `upscale` | No | `true` = enlarge the pictures in `images` instead of editing them. Can invent detail. See [Upscaling](#upscaling-upscale) |
 | `useSearchGrounding` | No | Legacy alias for `grounding: "web"` |
 | `thinkingLevel` | No | `"MINIMAL"`, `"MEDIUM"` (Nano Banana 3 and 2.1 only) or `"HIGH"`. Omit for the model's default. See [Advanced Features](#advanced-features) |
 | `videos` | No | Array of file paths to input videos for video-to-image (not gemini-3-pro-image or gemini-2.5-flash-image). See [Advanced Features](#advanced-features) |
@@ -310,9 +312,9 @@ Local image processing via sharp. Free, fast, no API calls.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `imagePath` | Yes | Path to the image file to process |
+| `imagePath` | Yes | Path to the image file to process. HEIC photos must be converted to JPEG first |
 | `crop` | No | Crop by pixel dimensions, aspect ratio, or focal point strategy |
-| `resize` | No | Resize to width/height (maintains aspect ratio) |
+| `resize` | No | Enlarge or shrink to a width/height (maintains aspect ratio) |
 | `removeBackground` | No | Remove background: `{ "mode": "auto" }` (AI matte, any subject), `{ "mode": "chroma" }` (green screen), or `{ "mode": "threshold" }` (white). Defaults to chroma if `color` set, else threshold |
 | `trim` | No | Auto-remove whitespace/transparent borders |
 | `format` | No | Convert to `png`, `jpeg`, or `webp` |
@@ -424,6 +426,32 @@ The model **watches your video and synthesizes a new image from what it understo
 - Upload + server-side processing happen before the generation call and are bounded by a 120s-per-video processing cap, not by `REQUEST_TIMEOUT_MS` (which only bounds the generation call itself).
 - You must have the necessary rights to any video you upload.
 - Scope note: this is video **input**. Video *generation* is a different model family (Google's Veo, accessed via its own API) and is out of this server's scope.
+
+### Layers
+
+On `gemini-nano-banana-3`, one request can split a picture into its parts. Pass the picture in `images` and name every layer in the prompt, background first:
+
+```json
+{
+  "model": "gemini-nano-banana-3",
+  "images": ["./poster.png"],
+  "filename": "poster",
+  "thinkingLevel": "HIGH",
+  "prompt": "Split this picture into 3 separate full-canvas layers, keeping every element at its exact original position and size: (1) the background with everything else removed and filled in, (2) the sun isolated on a transparent background, (3) the title lettering isolated on a transparent background."
+}
+```
+
+Every picture returned is saved (`poster-1`, `poster-2`, `poster-3`) and listed in order in `images`. Stack them, background at the bottom, to rebuild the picture. You pay for each layer (~$0.034 at 1K, plus thinking). Leave `removeBackground` off, or the background layer comes back transparent too.
+
+### Upscaling (`upscale`)
+
+```json
+{ "prompt": "upscale", "images": ["./small-logo.png"], "upscale": true, "resolution": "4K" }
+```
+
+Enlarges pictures with `gemini-nano-banana-3`, which is chosen for you. `2K` (the default) doubles a 1K picture, `4K` makes small ones four times larger, and `8K` needs a 2K picture. It costs from ~$0.05 each and works best on small or blurry pictures and on artwork.
+
+**It redraws the picture, so it can invent detail** that wasn't there. When a photo has to stay accurate, use `process_image` with `resize`, which is free. The prompt isn't used, and an upscale can't continue a `sessionId`.
 
 ### Thinking depth (`thinkingLevel`)
 

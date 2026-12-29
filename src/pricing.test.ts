@@ -66,6 +66,19 @@ describe("calculateUsage — known model", () => {
     expect(at(11340)).toBe("$0.3402");
   });
 
+  test("output tokens Google doesn't label are still priced", () => {
+    // From a live reply on 2026-12-29: 1404 output tokens, only 1120 of them labelled as image.
+    const partly = calculateUsage("gemini-nano-banana-2.1", {
+      candidatesTokenCount: 1404,
+      candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }],
+    });
+    expect(partly.estimatedCost).toBe("$0.0357"); // 1120 at $30/M + 284 at $7.50/M
+    expect(partly.imageTokens).toBe(1120); // reported counts stay as Google gave them
+
+    // No breakdown at all: priced as image output, the higher rate.
+    expect(calculateUsage("gemini-nano-banana-2.1", { candidatesTokenCount: 1120 }).estimatedCost).toBe("$0.0336");
+  });
+
   test("retired -preview IDs fall back to 'unknown', not a stale cost", () => {
     expect(calculateUsage("gemini-3.1-flash-image-preview", makeMetadata()).estimatedCost).toMatch(/^unknown/);
     expect(calculateUsage("gemini-3-pro-image-preview", makeMetadata()).estimatedCost).toMatch(/^unknown/);

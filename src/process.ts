@@ -68,7 +68,26 @@ export async function processImage(
   const metadata = await sharp(params.imagePath).metadata();
   log.info(`Processing: ${params.imagePath} (${metadata.width}x${metadata.height} ${metadata.format})`);
 
-  // Apply operations in order: trim → removeBackground → crop → resize → format
+  // sharp's ready-built binaries leave out the HEVC decoder that HEIC photos need.
+  if (metadata.format === "heif" && metadata.compression === "hevc") {
+    throw new Error(
+      "process_image can't open HEIC photos. Convert it to JPEG first " +
+        "(on macOS: sips -s format jpeg photo.heic --out photo.jpg).",
+    );
+  }
+
+  // Apply operations in order: trim → removeBackground → crop → resize → format.
+  // sharp doesn't chain steps: it keeps one resize per pass and measures from the original
+  // picture. Finishing a step means later ones start from its result.
+  const finishStep = async () => sharp(await pipeline.png().toBuffer());
+
+  // Phones store many photos on their side with a tag saying how to turn them. The tag isn't
+  // kept on saving, so turn the picture itself, before anything is measured.
+  if ((metadata.orientation ?? 1) > 1) {
+    pipeline = pipeline.autoOrient();
+    pipeline = await finishStep();
+    operations.push("auto-orient");
+  }
 
   if (params.trim) {
     pipeline = pipeline.trim();
@@ -106,8 +125,8 @@ export async function processImage(
   }
 
   if (params.crop) {
-    const imgW = metadata.width ?? 0;
-    const imgH = metadata.height ?? 0;
+    if (params.trim) pipeline = await finishStep();
+    const { width: imgW, height: imgH } = await pipeline.metadata();
 
     if (params.crop.aspectRatio) {
       // Parse aspect ratio string like "16:9"
@@ -128,6 +147,7 @@ export async function processImage(
           fit: "cover",
           position: fit,
         });
+        if (params.resize) pipeline = await finishStep();
         operations.push(`crop(${params.crop.aspectRatio},${strategy})`);
       } else {
         // Center crop to aspect ratio
@@ -165,7 +185,6 @@ export async function processImage(
       width: params.resize.width,
       height: params.resize.height,
       fit: bothDims ? "cover" : "inside",
-      withoutEnlargement: !bothDims,
     });
     const w = params.resize.width ?? "auto";
     const h = params.resize.height ?? "auto";

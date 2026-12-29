@@ -38,6 +38,9 @@ server.registerTool(
       "Provide just a prompt for text-to-image generation. " +
       "Add image file paths to edit or use reference images. " +
       "Set removeBackground to get a transparent PNG cutout in one call (works on any subject, no extra API cost). " +
+      "To split a picture into layers, use gemini-nano-banana-3 with the picture in `images` and a prompt naming every layer: " +
+      "first the background 'with everything else removed and filled in', then each element 'isolated on a transparent background " +
+      "at its exact original position and size'. Every picture returned is saved and listed in `images`. " +
       "Returns the saved file path, model used, token counts, and estimated cost. " +
       "Advanced inputs (video-to-image, thinking depth, image-search grounding): see the README's Advanced Features section.",
     inputSchema: {
@@ -122,17 +125,23 @@ server.registerTool(
             "gemini-3.1-flash models (which do not accept MEDIUM). MINIMAL = fast/cheap; HIGH for text-heavy " +
             "or diagram/infographic renders.",
         ),
+      upscale: z
+        .optional(z.boolean())
+        .describe(
+          "Enlarge the pictures in `images` instead of editing them (gemini-nano-banana-3, from ~$0.05 each). Sharpens small " +
+            "or blurry pictures but invents detail: use process_image resize (free) when accuracy matters. `resolution` sets " +
+            "the target: 2K (default) doubles a 1K picture, 4K makes small ones 4x larger, 8K needs a 2K picture. The prompt is not used.",
+        ),
       removeBackground: z
         .optional(
           z.object({
             mode: z
               .optional(z.enum(["auto", "chroma", "threshold"]))
               .describe(
-                "How to cut out the background. 'auto' (default) = best quality, works on ANY subject, no special prompt, no extra API cost: " +
-                  "gemini-nano-banana-3 makes the transparency itself, other models use a local AI matte (BiRefNet). " +
-                  "On first use the matte engine ('@huggingface/transformers') auto-installs (a one-time pause; set GEMINI_IMAGE_AUTO_INSTALL=0 to disable, then it falls back with install instructions). " +
-                  "'chroma' = generate on a green screen then HSV-key it (zero-dependency, instant, but can damage " +
-                  "green/yellow/reflective subjects — prefer 'auto' for those). 'threshold' = generate on white then remove white (line art / logos).",
+                "'auto' (default) = best quality, any subject, no special prompt: gemini-nano-banana-3 makes the transparency " +
+                  "itself, other models use a local AI matte (first use downloads it, a one-time pause). 'chroma' = green screen, " +
+                  "then key it out (instant, but damages green/yellow/reflective subjects). 'threshold' = white background, then " +
+                  "remove white (line art / logos).",
               ),
             color: z
               .optional(z.string().regex(/^#?[0-9a-fA-F]{6}$/, "color must be a 6-digit hex, e.g. #00FF00"))
@@ -161,7 +170,8 @@ server.registerTool(
         videos: args.videos,
         model: args.model,
         aspectRatio: args.aspectRatio ?? config.defaults.generate.aspectRatio,
-        resolution: args.resolution ?? config.defaults.generate.resolution,
+        // An upscale has its own default size; a configured 1K default would make no sense for it.
+        resolution: args.resolution ?? (args.upscale ? undefined : config.defaults.generate.resolution),
         outputDir: args.outputDir,
         filename: args.filename,
         subfolder: args.subfolder,
@@ -172,6 +182,7 @@ server.registerTool(
         grounding: args.grounding ?? (args.useSearchGrounding ? "web" : undefined),
         thinkingLevel: args.thinkingLevel ?? config.defaults.generate.thinkingLevel,
         removeBackground: args.removeBackground ?? config.defaults.generate.removeBackground,
+        upscale: args.upscale,
       });
 
       return {
@@ -230,7 +241,7 @@ server.registerTool(
             height: z.optional(z.number().int()).describe("Target height (maintains aspect if width omitted)"),
           }),
         )
-        .describe("Resize image. Maintains aspect ratio if only width or height given."),
+        .describe("Enlarge or shrink the image. Maintains aspect ratio if only width or height given."),
       removeBackground: z
         .optional(
           z.object({
