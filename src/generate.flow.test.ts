@@ -59,6 +59,17 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("an iPhone's HEIC photo is sent to Google as it is", async () => {
+  const photo = "scripts/fixtures/tiny.heic";
+  reply = { parts: [asPart(await picture({ r: 9, g: 9, b: 9, alpha: 1 }))] };
+
+  await generateImage({ prompt: "Make the background snowy", images: [photo] });
+
+  const sentPhoto = sent.body.contents.flatMap((c: any) => c.parts).find((p: any) => p.inlineData);
+  expect(sentPhoto.inlineData.mimeType).toBe("image/heic");
+  expect(sentPhoto.inlineData.data).toBe(readFileSync(photo).toString("base64"));
+});
+
 describe("several pictures in one reply", () => {
   test("all are saved, numbered and listed in order", async () => {
     const [bg, sun, title] = await Promise.all([

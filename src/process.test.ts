@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import sharp from "sharp";
-import { mkdtempSync } from "fs";
+import { copyFileSync, mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { processImage, type ProcessImageParams } from "./process.js";
@@ -115,6 +115,16 @@ describe("processImage crop combined with other steps", () => {
     const [a, b] = await Promise.all([together.imagePath, separate].map((p) => sharp(p).raw().toBuffer()));
     expect(a.equals(b)).toBe(true);
   });
+});
+
+test("a HEIC photo gets a message saying what to do, whatever it's called", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gim-proc-"));
+  const renamed = join(dir, "photo.jpg");
+  copyFileSync("scripts/fixtures/tiny.heic", renamed);
+  for (const imagePath of ["scripts/fixtures/tiny.heic", renamed]) {
+    const attempt = processImage({ imagePath, resize: { width: 32 }, outputDir: dir });
+    await expect(attempt).rejects.toThrow("process_image can't open HEIC photos. Convert it to JPEG first");
+  }
 });
 
 // Phones often store a photo on its side with an EXIF tag saying how to turn it. The tag isn't kept

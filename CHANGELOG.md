@@ -7,6 +7,7 @@ All notable changes to this project.
 ### Added
 - **Layers.** Every picture in a reply is now saved, numbered and listed in `images`. Before, only the first was kept, so splitting a picture into layers on Nano Banana 3 cost the full price and returned just the background. Single-picture replies are unchanged.
 - **`upscale`** on `generate_image` enlarges pictures with Nano Banana 3. It suits small or blurry pictures and artwork, and can invent detail; `process_image` resize is still there for accurate, free enlarging.
+- **`generate_image` accepts HEIC photos**, the format iPhones save by default.
 
 ### Changed
 - **The default wait for an image is now 5 minutes instead of 60 seconds**, which replaces the special case for 8K and 4K added in 0.7.0. A `requestTimeout` in your config file still wins, including the `60000` that `--init` used to write.
@@ -16,6 +17,7 @@ All notable changes to this project.
 - **`process_image` resize now enlarges when you give only a width or only a height.** Before, a picture smaller than the size asked for came back unchanged, while the result said it had been resized. If you used a single width as an upper limit, check the picture's size first: smaller pictures are now enlarged to it.
 - **`process_image` crop now works alongside `trim` and `resize`.** A smart crop (`attention` or `entropy`) followed by a resize lost the crop, including the README's own example. After a trim, a smart crop came out the wrong shape and a centre crop could fail with "bad extract area".
 - **`process_image` keeps phone photos the right way up.** Many phones store a photo on its side with an EXIF orientation tag. The tag was dropped without turning the picture, so portrait photos could come out sideways, and crops and sizes were measured on the sideways version. The result now lists `auto-orient` when a picture was turned.
+- `process_image` can't open HEIC photos, and now says so and what to do, instead of printing decoder errors.
 
 ## [0.7.1] - 2026-12-29
 

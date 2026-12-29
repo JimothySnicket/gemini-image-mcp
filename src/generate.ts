@@ -26,6 +26,8 @@ const MIME_TYPES: Record<string, string> = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".bmp": "image/bmp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
 };
 
 // Video formats the Files API accepts for video-to-image input.

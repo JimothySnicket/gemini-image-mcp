@@ -237,7 +237,7 @@ Models with no entry (built-in or override) still generate — their cost is rep
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `prompt` | Yes | Text description or editing instruction |
-| `images` | No | Array of file paths to input/reference images |
+| `images` | No | Array of file paths to input/reference images (PNG, JPEG, WebP or HEIC) |
 | `model` | No | Gemini model ID |
 | `aspectRatio` | No | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, plus `1:4`, `4:1`, `1:8`, `8:1` (Nano Banana 3, Nano Banana 2.1 and gemini-3.1-flash-image). Validated by the API. |
 | `resolution` | No | `512` (gemini-3.1-flash-image only), `1K`, `2K`, `4K`, `8K` (gemini-nano-banana-3 only). See [Models](#models) |
@@ -312,7 +312,7 @@ Local image processing via sharp. Free, fast, no API calls.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `imagePath` | Yes | Path to the image file to process |
+| `imagePath` | Yes | Path to the image file to process. HEIC photos must be converted to JPEG first |
 | `crop` | No | Crop by pixel dimensions, aspect ratio, or focal point strategy |
 | `resize` | No | Enlarge or shrink to a width/height (maintains aspect ratio) |
 | `removeBackground` | No | Remove background: `{ "mode": "auto" }` (AI matte, any subject), `{ "mode": "chroma" }` (green screen), or `{ "mode": "threshold" }` (white). Defaults to chroma if `color` set, else threshold |

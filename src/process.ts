@@ -68,6 +68,14 @@ export async function processImage(
   const metadata = await sharp(params.imagePath).metadata();
   log.info(`Processing: ${params.imagePath} (${metadata.width}x${metadata.height} ${metadata.format})`);
 
+  // sharp's ready-built binaries leave out the HEVC decoder that HEIC photos need.
+  if (metadata.format === "heif" && metadata.compression === "hevc") {
+    throw new Error(
+      "process_image can't open HEIC photos. Convert it to JPEG first " +
+        "(on macOS: sips -s format jpeg photo.heic --out photo.jpg).",
+    );
+  }
+
   // Apply operations in order: trim → removeBackground → crop → resize → format.
   // sharp doesn't chain steps: it keeps one resize per pass and measures from the original
   // picture. Finishing a step means later ones start from its result.
