@@ -2,6 +2,22 @@
 
 All notable changes to this project.
 
+## [0.7.1] - Unreleased
+
+### Fixed
+- **Background removal (`mode: "auto"`) failed on a fresh Windows install** in 0.6.2 and 0.7.0 (0.5.0 was fine). The matte engine installed on first use brought its own older `sharp`, and two `sharp` versions can't run in one process on Windows ("colourspace: parameter space not set"). It is now pinned to the version already loaded, and an engine installed by an older version is replaced.
+- **Background removal could also fail on long install paths.** The matte model was saved deep inside the package folder, which through `npx` could pass Windows' 260-character limit. It is now kept in `~/.cache/gemini-image-mcp/models`, so it also survives upgrades instead of downloading again.
+- **Models the server doesn't recognise by name are no longer refused** if Google lists them for your key. Google's renaming locked 0.6.x out of Nano Banana 2.1 and 3.
+- The `aspectRatio` description said images default to 1:1. When it's omitted, the model picks a shape, often a wide one.
+- The reason the matte engine couldn't load is now always written to the log.
+
+### Changed
+- **`removeBackground` in `auto` mode now uses Nano Banana 3's own transparency** when that model is chosen: cleaner fine detail, no matte download, no extra cost. If the image still comes back opaque, the local matte takes over. Other models, `process_image`, and the `chroma` and `threshold` modes work as before.
+- Matte engine updated to `@huggingface/transformers` 4.4.0, which clears the security advisories in the on-demand install.
+
+### Added
+- `scripts/test-fresh-install.mjs` installs the packaged server into an empty folder and removes a background with it. CI runs it on Windows, macOS and Linux.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

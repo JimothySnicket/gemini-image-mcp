@@ -43,7 +43,7 @@ npx @jimothy-snicket/gemini-image-mcp --init --local
 - **Image editing** — provide reference images and an editing instruction
 - **Video-to-image** — the model *watches* a video and synthesizes a new image from what it understood: YouTube thumbnails, posters from footage, summary infographics, style-transferred stills. See [Advanced Features](#advanced-features)
 - **Thinking depth control** — `thinkingLevel: "HIGH"` for renders that depend on reasoning (infographics, diagrams, dense typography), `"MINIMAL"` for speed and cost
-- **Transparent assets in one call** — `removeBackground` returns a clean transparent PNG: a local AI matte (works on any subject; optional add-on, see below) by default, or built-in green-screen / white-threshold keying. No extra API cost
+- **Transparent assets in one call** — `removeBackground` returns a clean transparent PNG on any subject: Nano Banana 3 makes the transparency itself, other models use a local AI matte (optional add-on, see below), or built-in green-screen / white-threshold keying. No extra API cost
 - **Multi-turn edits** — pass a `sessionId` to refine an image across calls, with prior turns kept as context
 - **Multi-image input** — reference images for editing and character/style consistency (per-model limits; the API enforces)
 - **Cost reporting** — every response includes token counts, estimated USD cost, and session totals
@@ -249,7 +249,7 @@ Models with no entry (built-in or override) still generate — their cost is rep
 | `useSearchGrounding` | No | Legacy alias for `grounding: "web"` |
 | `thinkingLevel` | No | `"MINIMAL"`, `"MEDIUM"` (Nano Banana 3 and 2.1 only) or `"HIGH"`. Omit for the model's default. See [Advanced Features](#advanced-features) |
 | `videos` | No | Array of file paths to input videos for video-to-image (not gemini-3-pro-image or gemini-2.5-flash-image). See [Advanced Features](#advanced-features) |
-| `removeBackground` | No | Return a transparent PNG cutout. `{ "mode": "auto" }` = local AI matte (any subject; default); `{ "mode": "chroma" }` = green screen; `{ "mode": "threshold" }` = white removal (line art). No extra API cost |
+| `removeBackground` | No | Return a transparent PNG cutout. `{ "mode": "auto" }` = any subject (default; Nano Banana 3's own transparency, or a local AI matte on other models); `{ "mode": "chroma" }` = green screen; `{ "mode": "threshold" }` = white removal (line art). No extra API cost |
 
 ### Example Response
 
@@ -300,7 +300,7 @@ Models with no entry (built-in or override) still generate — their cost is rep
 > "A photorealistic product shot of headphones on marble, 4K" (using gemini-3-pro-image)
 
 **Transparent asset (one call):**
-> "A glossy red sneaker, product shot" with `removeBackground: { "mode": "auto" }` → a ready-to-place transparent PNG. The local AI matte works on any subject — no green screen needed.
+> "A glossy red sneaker, product shot" with `removeBackground: { "mode": "auto" }` → a ready-to-place transparent PNG. Works on any subject — no green screen needed. Use `gemini-nano-banana-3` for the cleanest fine detail (hair, spokes) and no matte download.
 
 ## Tool: `process_image`
 
@@ -353,7 +353,9 @@ Local image processing via sharp. Free, fast, no API calls.
 {"mode": "chroma", "color": "#0000FF", "tolerance": 60}
 ```
 
-`mode: "auto"` runs a local BiRefNet matte that isolates the subject semantically — so it handles hair, glass, and green/yellow subjects that chroma key can't. **The matte engine isn't bundled** (keeps the base install ~65 MB). On your first `auto` call the server auto-installs it (`@huggingface/transformers`, ~340 MB) plus the fp16 model (~109 MB) — a one-time pause of a minute or two, then it runs locally with no extra API cost. Set `GEMINI_IMAGE_AUTO_INSTALL=0` to disable auto-install (then `auto` falls back to returning the image with instructions to install it manually). `chroma` and `threshold` need nothing extra.
+On `gemini-nano-banana-3`, `generate_image` with `mode: "auto"` asks the model for real transparency, so nothing extra is installed. It can also cut one described object out of a photo: pass the photo in `images` with a prompt like "cut out only the mug" (the model may reframe it).
+
+Everywhere else, including `process_image`, `mode: "auto"` runs a local BiRefNet matte that isolates the subject semantically — so it handles hair, glass, and green/yellow subjects that chroma key can't. **The matte engine isn't bundled** (keeps the base install ~65 MB). On your first `auto` call the server auto-installs it (`@huggingface/transformers`, ~340 MB) plus the fp16 model (~109 MB) — a one-time pause of a minute or two, then it runs locally with no extra API cost. Set `GEMINI_IMAGE_AUTO_INSTALL=0` to disable auto-install (then `auto` falls back to returning the image with instructions to install it manually). `chroma` and `threshold` need nothing extra.
 
 Chroma key (`mode: "chroma"`) uses HSV keying with smoothstep feathering, spill suppression, and 5-pass edge anti-aliasing (default tolerance 80). Use `#00FF00` for AI-generated green screens — it works better than matching the exact shade Gemini produces.
 
@@ -371,7 +373,7 @@ One API call. Best for yellow, green, or glass subjects where chroma key struggl
 ```
 generate_image → "A product photo of <subject>" with removeBackground: {mode: "auto"}
 ```
-One API call → a transparent PNG. The local AI matte works on any subject. (For truly transparent/reflective objects like glass, the canvas approach above is still best.)
+One API call → a transparent PNG, on any subject. (For truly transparent/reflective objects like glass, the canvas approach above is still best.)
 
 **Transparent asset from green screen (zero-dependency):**
 ```

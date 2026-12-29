@@ -7,11 +7,13 @@ import {
   removeBackgroundToPng,
   applyOptionalBackgroundRemoval,
   buildPromptText,
+  hasTransparentBackground,
+  vendorManifest,
   DEFAULT_CHROMA_COLOR,
 } from "./background.js";
 
 // All tests here are OFFLINE — none touch the ML matte ("auto") path, so no model
-// download or network is required. The matte path is covered by live verification.
+// download or network is required. scripts/test-fresh-install.mjs covers the matte path.
 
 // --- helpers ---
 
@@ -231,5 +233,31 @@ describe("applyOptionalBackgroundRemoval (never discards a paid generation)", ()
     expect(res.mimeType).toBe("image/jpeg"); // unchanged
     expect(res.operations).toEqual([]);
     expect(res.warning).toBeTruthy();
+  });
+});
+
+describe("vendorManifest", () => {
+  test("pins the matte engine to the sharp version already loaded", () => {
+    // Two sharp versions in one process break background removal on Windows.
+    expect(JSON.parse(vendorManifest()).overrides).toEqual({ sharp: sharp.versions.sharp });
+  });
+});
+
+describe("hasTransparentBackground", () => {
+  const png = (rgba: [number, number, number, number]) =>
+    sharp(solidRgba(8, 8, rgba), { raw: { width: 8, height: 8, channels: 4 } }).png().toBuffer();
+
+  test("true for clear corners, including Google's trace alpha", async () => {
+    expect(await hasTransparentBackground(await png([0, 0, 0, 0]))).toBe(true);
+    expect(await hasTransparentBackground(await png([0, 0, 0, 5]))).toBe(true);
+  });
+
+  test("false for an opaque image, with or without an alpha channel", async () => {
+    expect(await hasTransparentBackground(await png([9, 9, 9, 255]))).toBe(false);
+    expect(await hasTransparentBackground(await solidPng(8, 8, { r: 9, g: 9, b: 9 }))).toBe(false);
+  });
+
+  test("false, not a throw, for data that isn't an image", async () => {
+    expect(await hasTransparentBackground(Buffer.from("nope"))).toBe(false);
   });
 });
