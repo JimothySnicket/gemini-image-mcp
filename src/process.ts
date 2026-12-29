@@ -73,6 +73,14 @@ export async function processImage(
   // picture. Finishing a step means later ones start from its result.
   const finishStep = async () => sharp(await pipeline.png().toBuffer());
 
+  // Phones store many photos on their side with a tag saying how to turn them. The tag isn't
+  // kept on saving, so turn the picture itself, before anything is measured.
+  if ((metadata.orientation ?? 1) > 1) {
+    pipeline = pipeline.autoOrient();
+    pipeline = await finishStep();
+    operations.push("auto-orient");
+  }
+
   if (params.trim) {
     pipeline = pipeline.trim();
     operations.push("trim");
@@ -110,7 +118,7 @@ export async function processImage(
 
   if (params.crop) {
     if (params.trim) pipeline = await finishStep();
-    const { width: imgW, height: imgH } = params.trim ? await pipeline.metadata() : metadata;
+    const { width: imgW, height: imgH } = await pipeline.metadata();
 
     if (params.crop.aspectRatio) {
       // Parse aspect ratio string like "16:9"

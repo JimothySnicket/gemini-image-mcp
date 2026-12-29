@@ -116,3 +116,56 @@ describe("processImage crop combined with other steps", () => {
     expect(a.equals(b)).toBe(true);
   });
 });
+
+// Phones often store a photo on its side with an EXIF tag saying how to turn it. The tag isn't kept
+// when we save, so the picture itself has to be turned.
+describe("processImage photos with an orientation tag", () => {
+  const W = 120, H = 200;
+  // Upright: a white border, then a different colour in each quarter.
+  const upright = (x: number, y: number): number[] =>
+    x < 8 || y < 8 || x >= W - 8 || y >= H - 8 ? [255, 255, 255]
+    : y < H / 2 ? (x < W / 2 ? [200, 30, 30] : [30, 160, 30])
+    : x < W / 2 ? [30, 30, 200] : [190, 170, 20];
+  // EXIF spec: which upright pixel is stored at (column, row) for each tag value.
+  const stored: Record<number, (c: number, r: number) => [number, number]> = {
+    1: (c, r) => [c, r],
+    2: (c, r) => [W - 1 - c, r],
+    3: (c, r) => [W - 1 - c, H - 1 - r],
+    4: (c, r) => [c, H - 1 - r],
+    5: (c, r) => [r, c],
+    6: (c, r) => [W - 1 - r, c],
+    7: (c, r) => [W - 1 - r, H - 1 - c],
+    8: (c, r) => [r, H - 1 - c],
+  };
+  const save = async (dir: string, tag: number) => {
+    const [w, h] = tag >= 5 ? [H, W] : [W, H];
+    const raw = Buffer.alloc(w * h * 3);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) raw.set(upright(...stored[tag](c, r)), (r * w + c) * 3);
+    const path = join(dir, `tag${tag}.png`);
+    await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).withMetadata({ orientation: tag }).png().toFile(path);
+    expect((await sharp(path).metadata()).orientation).toBe(tag);
+    return path;
+  };
+
+  const requests: [string, Partial<ProcessImageParams>][] = [
+    ["resize", { resize: { width: 60 } }],
+    ["pixel crop", { crop: { left: 10, top: 20, width: 90, height: 50 } }],
+    ["trim, crop and resize", { trim: true, crop: { aspectRatio: "1:1" }, resize: { width: 50 } }],
+    ["background removal", { removeBackground: { threshold: 240 } }],
+  ];
+  test.each(requests)("%s matches the upright photo for every tag", async (_name, request) => {
+    const dir = mkdtempSync(join(tmpdir(), "gim-proc-"));
+    const run = async (tag: number) => {
+      const res = await processImage({ imagePath: await save(dir, tag), ...request, outputDir: dir });
+      const { data, info } = await sharp(res.imagePath).raw().toBuffer({ resolveWithObject: true });
+      return { size: `${info.width}x${info.height}`, data, tag: (await sharp(res.imagePath).metadata()).orientation };
+    };
+    const want = await run(1);
+    for (const tag of [2, 3, 4, 5, 6, 7, 8]) {
+      const got = await run(tag);
+      expect(`tag ${tag}: ${got.size}`).toBe(`tag ${tag}: ${want.size}`);
+      expect(got.data.equals(want.data)).toBe(true);
+      expect(got.tag ?? 1).toBe(1); // turned once, so nothing should turn it again
+    }
+  });
+});
