@@ -28,8 +28,16 @@ const packageArg = args.includes("--package") ? args[args.indexOf("--package") +
 // here can't break on someone else's machine (Windows refuses many paths over 259 characters).
 const NPX_BASE_LENGTH = 75;
 
+// Windows can only run npm.cmd through a shell, which splits on spaces, so quote there. Without
+// a shell (macOS, Linux) quotes would become part of the path.
+const windows = process.platform === "win32";
 const npm = (npmArgs, cwd) =>
-  execFileSync("npm", npmArgs, { cwd, encoding: "utf8", shell: process.platform === "win32", maxBuffer: 1 << 26 });
+  execFileSync("npm", windows ? npmArgs.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : npmArgs, {
+    cwd,
+    encoding: "utf8",
+    shell: windows,
+    maxBuffer: 1 << 26,
+  });
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -41,7 +49,7 @@ let failed = false;
 try {
   let spec = packageArg;
   if (!spec) {
-    npm(["pack", "--silent", "--ignore-scripts", "--pack-destination", `"${root}"`], repo);
+    npm(["pack", "--silent", "--ignore-scripts", "--pack-destination", root], repo);
     const { version } = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
     spec = join(root, `jimothy-snicket-gemini-image-mcp-${version}.tgz`);
   }
@@ -53,7 +61,7 @@ try {
   mkdirSync(home);
   writeFileSync(join(app, "package.json"), JSON.stringify({ name: "fresh", private: true }));
   console.log(`Installing ${spec}\n  into ${app} (${app.length} characters)`);
-  npm(["install", "--no-audit", "--no-fund", `"${spec}"`], app);
+  npm(["install", "--no-audit", "--no-fund", spec], app);
 
   const require = createRequire(join(app, "package.json"));
   const load = (id) => import(pathToFileURL(require.resolve(id)).href);
