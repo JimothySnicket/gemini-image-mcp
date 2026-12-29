@@ -2,7 +2,7 @@
 
 All notable changes to this project.
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-29
 
 ### Added
 - **Layers.** Every picture in a reply is now saved, numbered and listed in `images`. Before, only the first was kept, so splitting a picture into layers on Nano Banana 3 cost the full price and returned just the background. Single-picture replies are unchanged.
