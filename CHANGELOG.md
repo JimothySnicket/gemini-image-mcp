@@ -2,7 +2,7 @@
 
 All notable changes to this project.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-29
 
 ### Added
 - **Nano Banana 3 (`gemini-nano-banana-3`) and Nano Banana 2.1 (`gemini-nano-banana-2.1`)**, with pricing. Earlier versions rejected both as "not available": model discovery looked for "image" in the model name, and Google's new names don't contain it.
