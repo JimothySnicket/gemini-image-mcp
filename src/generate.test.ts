@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { GoogleGenAI } from "@google/genai";
-import { isUsableImageModel, modelProblem, nonImageModelHint, usesNativeAlpha, buildGenerateConfig, effectiveTimeoutMs, withUploadedVideos, extractGroundingInfo } from "./generate.js";
+import { isUsableImageModel, modelProblem, nonImageModelHint, usesNativeAlpha, buildGenerateConfig, upscaleProblem, extractImages, withUploadedVideos, extractGroundingInfo } from "./generate.js";
 
 // Tests for the model-discovery filter. isUsableImageModel is a pure function over
 // the shape the live API returns ({ name, supportedActions }), so no API calls are
@@ -142,20 +142,21 @@ describe("native transparency", () => {
   });
 });
 
-describe("effectiveTimeoutMs", () => {
-  test("slow renders get at least 300s", () => {
-    expect(effectiveTimeoutMs({ resolution: "8K" }, 60_000)).toBe(300_000);
-    expect(effectiveTimeoutMs({ resolution: "4K", thinkingLevel: "HIGH" }, 60_000)).toBe(300_000);
+describe("upscaleProblem", () => {
+  test("needs a picture, and nothing it can't combine with", () => {
+    expect(upscaleProblem({ images: ["a.png"] })).toBeNull();
+    expect(upscaleProblem({})).toContain("needs at least one picture");
+    expect(upscaleProblem({ images: [] })).toContain("needs at least one picture");
+    expect(upscaleProblem({ images: ["a.png"], videos: ["v.mp4"] })).toContain("not videos");
+    expect(upscaleProblem({ images: ["a.png"], sessionId: "s" })).toContain("session");
   });
+});
 
-  test("ordinary renders keep the configured timeout", () => {
-    expect(effectiveTimeoutMs({}, 60_000)).toBe(60_000);
-    expect(effectiveTimeoutMs({ resolution: "4K" }, 60_000)).toBe(60_000);
-    expect(effectiveTimeoutMs({ resolution: "1K", thinkingLevel: "HIGH" }, 60_000)).toBe(60_000);
-  });
-
-  test("a longer configured timeout wins", () => {
-    expect(effectiveTimeoutMs({ resolution: "8K" }, 600_000)).toBe(600_000);
+describe("extractImages", () => {
+  test("keeps every picture in order, without thinking drafts or text", () => {
+    const pic = (data: string, extra = {}) => ({ inlineData: { data, mimeType: "image/png" }, ...extra });
+    const images = extractImages([pic("draft", { thought: true }), { text: "Here you go" }, pic("one"), pic("two")]);
+    expect(images.map((i) => i.data)).toEqual(["one", "two"]);
   });
 });
 

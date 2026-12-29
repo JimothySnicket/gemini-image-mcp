@@ -2,6 +2,18 @@
 
 All notable changes to this project.
 
+## [0.8.0] - Unreleased
+
+### Added
+- **Layers.** Every picture in a reply is now saved, numbered and listed in `images`. Before, only the first was kept, so splitting a picture into layers on Nano Banana 3 cost the full price and returned just the background. Single-picture replies are unchanged.
+- **`upscale`** on `generate_image` enlarges pictures with Nano Banana 3. It suits small or blurry pictures and artwork, and can invent detail; `process_image` resize is still there for accurate, free enlarging.
+
+### Changed
+- **The default wait for an image is now 5 minutes instead of 60 seconds**, which replaces the special case for 8K and 4K added in 0.7.0. A `requestTimeout` in your config file still wins, including the `60000` that `--init` used to write.
+
+### Fixed
+- **Cost estimates were too low.** Output tokens that Google doesn't label in its breakdown are now priced, and the session total and `maxCostPerHour` no longer round each image to a whole cent.
+
 ## [0.7.1] - 2026-12-29
 
 ### Fixed

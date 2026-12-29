@@ -184,7 +184,7 @@ export const DEFAULTS: GeminiImageConfig = {
   outputDir: "~/gemini-images",
   defaultModel: "gemini-3.1-flash-lite-image",
   logLevel: "info",
-  requestTimeout: 60000,
+  requestTimeout: 300000,
   sessionTimeout: 1800000,
   maxRequestsPerHour: 0,
   maxCostPerHour: 0,
@@ -370,8 +370,8 @@ export const CONFIG_TEMPLATE = `{
   // Log level: "debug", "info", or "error"
   "logLevel": "info",
 
-  // Timeout for a single API request (ms)
-  "requestTimeout": 60000,
+  // How long to wait for one image (ms). Most take seconds; layers, 4K and 8K can take minutes
+  "requestTimeout": 300000,
 
   // Timeout for multi-turn editing sessions (ms)
   "sessionTimeout": 1800000,

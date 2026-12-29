@@ -59,6 +59,8 @@ export interface GenerateImageParams {
   /** Thinking depth. Unset = the model's own default (MEDIUM on Nano Banana 3 / 2.1, MINIMAL on 3.1-flash). */
   thinkingLevel?: ThinkingLevel;
   removeBackground?: RemoveBgOptions;
+  /** Enlarge `images` instead of editing them. The prompt, aspect ratio, thinking and grounding don't apply. */
+  upscale?: boolean;
 }
 
 export interface GroundingInfo {
@@ -69,6 +71,8 @@ export interface GroundingInfo {
 
 export interface GenerateImageResult {
   imagePath: string;
+  /** Every saved picture in the order returned, when there is more than one (e.g. layers, background first). */
+  images?: string[];
   mimeType: string;
   model: string;
   sessionId?: string;
@@ -205,23 +209,38 @@ export function buildGenerateConfig(
   return generateConfig;
 }
 
-// Google's minimum client timeout for renders that can take several minutes.
-const SLOW_RENDER_TIMEOUT_MS = 300_000;
+// The model that can enlarge images (imageConfig.task). Used when `upscale` is set without a model.
+const UPSCALE_MODEL = "gemini-nano-banana-3";
+
+/** Why an upscale request can't be sent, or null if it can. Exported for unit testing. */
+export function upscaleProblem(params: Pick<GenerateImageParams, "images" | "videos" | "sessionId">): string | null {
+  if (!params.images?.length) return "upscale needs at least one picture in `images`.";
+  if (params.videos?.length) return "upscale works on pictures, not videos.";
+  if (params.sessionId) return "upscale doesn't continue a session — pass the picture's file path in `images` instead.";
+  return null;
+}
 
 /**
- * Timeout for one generation call. 8K output, and 4K at HIGH thinking, can take
- * minutes; aborting early risks paying for an image that never arrives, so those
- * get at least Google's recommended 300s. A longer configured timeout still wins.
- * Exported for unit testing.
+ * Request config for enlarging images. Google rejects an upscale that carries a prompt or an
+ * aspect ratio, and thinking and tools don't apply, so only the target size is sent. `task`
+ * goes through extraBody for the same reason as `background` above. Exported for unit testing.
  */
-export function effectiveTimeoutMs(
-  params: Pick<GenerateImageParams, "resolution" | "thinkingLevel">,
-  configuredMs: number,
-): number {
-  const slow =
-    params.resolution === "8K" ||
-    (params.resolution === "4K" && params.thinkingLevel === "HIGH");
-  return slow ? Math.max(configuredMs, SLOW_RENDER_TIMEOUT_MS) : configuredMs;
+export function buildUpscaleConfig(resolution?: string): Record<string, unknown> {
+  return {
+    responseModalities: ["IMAGE"],
+    imageConfig: { imageSize: resolution ?? "2K" },
+    httpOptions: { extraBody: { generationConfig: { imageConfig: { task: "UPSCALE" } } } },
+  };
+}
+
+/**
+ * Every picture in a response, in order. Asking for layers returns several, and all of them are
+ * paid for. Drafts the model made while thinking are left out. Exported for unit testing.
+ */
+export function extractImages(parts: Part[]): { data: string; mimeType: string }[] {
+  return parts
+    .filter((p) => !p.thought && p.inlineData?.data)
+    .map((p) => ({ data: p.inlineData!.data!, mimeType: p.inlineData!.mimeType ?? "image/png" }));
 }
 
 let discoveredModels: { callable: string[]; image: string[] } | null = null;
@@ -465,11 +484,16 @@ export async function generateImage(
   params: GenerateImageParams,
 ): Promise<GenerateImageResult> {
   const config = loadConfig();
-  const model = params.model ?? config.defaultModel;
-  const timeoutMs = effectiveTimeoutMs(params, config.requestTimeout);
+  const model = params.model ?? (params.upscale ? UPSCALE_MODEL : config.defaultModel);
+  const timeoutMs = config.requestTimeout;
 
   // Check rate limits before doing anything
   checkRateLimit();
+
+  if (params.upscale) {
+    const problem = upscaleProblem(params);
+    if (problem) throw new Error(problem);
+  }
 
   // Validate model against the models Google lists for this key, if discovery worked
   const problem = checkModel(model);
@@ -507,7 +531,10 @@ export async function generateImage(
 
   // Add the text prompt. For chroma/threshold removal a background instruction is
   // appended so the model produces a keyable solid background; "auto" needs none.
-  userParts.push({ text: buildPromptText(params.prompt, params.removeBackground) });
+  // An upscale takes pictures only: Google rejects one that carries text.
+  if (!params.upscale) {
+    userParts.push({ text: buildPromptText(params.prompt, params.removeBackground) });
+  }
 
   // Build contents — from session history or fresh
   let sessionId = params.sessionId;
@@ -535,8 +562,9 @@ export async function generateImage(
     contents = [{ role: "user", parts: userParts }];
     // Auto-create a session for multi-turn editing — but NOT for video turns: the
     // uploaded files are deleted after the call, so a stored session would replay
-    // dead fileData URIs on the next turn and fail at the API.
-    if (!sessionId && !hasVideos) {
+    // dead fileData URIs on the next turn and fail at the API. Nor for upscales, which
+    // have no prompt to build on.
+    if (!sessionId && !hasVideos && !params.upscale) {
       sessionId = generateSessionId();
     }
   }
@@ -546,11 +574,13 @@ export async function generateImage(
   // attached just before the call below.
   const isSession = !!(sessionId && sessions.has(sessionId));
   const hasInputImages = !!(params.images?.length);
-  const nativeAlpha = usesNativeAlpha(model, params.removeBackground);
-  const generateConfig = buildGenerateConfig(params, {
-    needsTextMode: isSession || hasInputImages || hasVideos,
-    nativeAlpha,
-  });
+  const nativeAlpha = !params.upscale && usesNativeAlpha(model, params.removeBackground);
+  const generateConfig = params.upscale
+    ? buildUpscaleConfig(params.resolution)
+    : buildGenerateConfig(params, {
+        needsTextMode: isSession || hasInputImages || hasVideos,
+        nativeAlpha,
+      });
 
   const startTime = Date.now();
 
@@ -614,19 +644,9 @@ export async function generateImage(
   }
   log.info(`API response received in ${elapsed}ms`);
 
-  // Extract image from response
-  let imageData: string | undefined;
-  let imageMimeType = "image/png";
+  const returned = extractImages(responseParts);
 
-  for (const part of responseParts) {
-    if (part.inlineData?.data) {
-      imageData = part.inlineData.data;
-      imageMimeType = part.inlineData.mimeType ?? "image/png";
-      break;
-    }
-  }
-
-  if (!imageData) {
+  if (returned.length === 0) {
     // Log full response for debugging
     log.debug("No image in response. Full response:", JSON.stringify({
       candidates: response.candidates?.map((c) => ({
@@ -683,33 +703,41 @@ export async function generateImage(
   // searchEntryPointHtml (render-ready HTML) is passed through for the client to display.
   const grounding = extractGroundingInfo(response.candidates?.[0]?.groundingMetadata);
 
-  // Optional one-call background removal → transparent PNG. If the model already returned a
+  // For each picture: optional background removal, then save. If the model already returned a
   // cutout, keep it; otherwise remove the background locally. NEVER discards a paid generation:
   // applyOptionalBackgroundRemoval falls back to the opaque image with a warning if it throws.
-  const removal =
-    nativeAlpha && (await hasTransparentBackground(Buffer.from(imageData, "base64")))
-      ? { imageData, mimeType: imageMimeType, operations: [`native-alpha(${model})`], backgroundRemoved: true, warning: undefined }
-      : await applyOptionalBackgroundRemoval(imageData, imageMimeType, params.removeBackground);
-  imageData = removal.imageData;
-  imageMimeType = removal.mimeType;
-  const operations = removal.operations;
-  const backgroundRemoved = removal.backgroundRemoved;
-  const warning = removal.warning;
-
-  // Save image
   const outputDir = resolveOutputDir(params.outputDir, config.outputDir);
-  const imagePath = await saveImage({
-    base64Data: imageData,
-    outputDir,
-    mimeType: imageMimeType,
-    filename: params.filename,
-    subfolder: params.subfolder,
-  });
+  const saved: { path: string; mimeType: string }[] = [];
+  const operations = new Set<string>();
+  let backgroundRemoved = false;
+  let warning: string | undefined;
+
+  for (const [index, image] of returned.entries()) {
+    const removal =
+      nativeAlpha && (await hasTransparentBackground(Buffer.from(image.data, "base64")))
+        ? { imageData: image.data, mimeType: image.mimeType, operations: [`native-alpha(${model})`], backgroundRemoved: true, warning: undefined }
+        : await applyOptionalBackgroundRemoval(image.data, image.mimeType, params.removeBackground);
+    removal.operations.forEach((op) => operations.add(op));
+    backgroundRemoved ||= removal.backgroundRemoved;
+    warning ??= removal.warning;
+
+    const path = await saveImage({
+      base64Data: removal.imageData,
+      outputDir,
+      mimeType: removal.mimeType,
+      // Several pictures from one request are numbered (poster-1, poster-2) so their order is clear.
+      filename: params.filename && returned.length > 1 ? `${params.filename}-${index + 1}` : params.filename,
+      subfolder: params.subfolder,
+    });
+    saved.push({ path, mimeType: removal.mimeType });
+  }
+  const { path: imagePath, mimeType: imageMimeType } = saved[0];
+  const allPaths = saved.length > 1 ? saved.map((s) => s.path) : undefined;
 
   // Calculate usage (config pricing overrides take precedence over the built-in table)
   const usage = calculateUsage(model, response.usageMetadata, config.pricingOverrides);
   log.info(
-    `Complete: ${imagePath} | ${usage.totalTokens} tokens | ${usage.estimatedCost} | ${elapsed}ms`,
+    `Complete: ${imagePath}${allPaths ? ` (+${allPaths.length - 1} more)` : ""} | ${usage.totalTokens} tokens | ${usage.estimatedCost} | ${elapsed}ms`,
   );
   log.debug("Usage details:", JSON.stringify(usage, null, 2));
 
@@ -719,7 +747,8 @@ export async function generateImage(
     timestamp: new Date().toISOString(),
     filename: imagePath.split(/[/\\]/).pop() ?? "",
     path: imagePath,
-    prompt: params.prompt,
+    images: allPaths,
+    prompt: params.upscale ? "(upscale)" : params.prompt,
     model,
     aspectRatio: params.aspectRatio,
     resolution: params.resolution,
@@ -731,6 +760,7 @@ export async function generateImage(
 
   return {
     imagePath,
+    images: allPaths,
     mimeType: imageMimeType,
     model,
     sessionId,
@@ -738,7 +768,7 @@ export async function generateImage(
     usage,
     session: getSessionStats(),
     backgroundRemoved: backgroundRemoved || undefined,
-    operations: operations.length ? operations : undefined,
+    operations: operations.size ? [...operations] : undefined,
     warning,
     grounding,
   };
